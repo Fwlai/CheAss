@@ -1,7 +1,7 @@
 {
   "name": "cheass",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "predev": "node scripts/copy-engine.mjs",
@@ -12,6 +12,7 @@
     "check": "tsc -b --pretty false"
   },
   "dependencies": {
+    "@lichess-org/chessground": "10.5.0",
     "chess.js": "^1.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

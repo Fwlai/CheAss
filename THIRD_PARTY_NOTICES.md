@@ -1,8 +1,18 @@
 # Third-party notices
 
-## Stockfish.js
-The browser engine is Stockfish.js 19, distributed under GNU GPL version 3.0.
-Project: https://github.com/nmrugg/stockfish.js
-License: https://www.gnu.org/licenses/gpl-3.0.html
+## Stockfish.js 19
+The browser engine uses the unmodified Stockfish.js 19.0.2 Lite single-threaded JavaScript and WebAssembly build.
+- Project: https://github.com/nmrugg/stockfish.js
+- License: GNU GPL version 3.0
+- npm package: https://www.npmjs.com/package/stockfish
+- The build downloads only the small `stockfish-19-lite-single.js` and matching `.wasm` file. It does not install or bundle the large full engine builds.
 
-The build downloads the unmodified upstream `stockfish-19-lite-single.js` and matching WebAssembly binary from the npm package CDN. Only these two engine assets are downloaded; the full multi-build npm package is not installed as a dependency.
+## Chessground
+The chessboard interaction layer uses `@lichess-org/chessground` 10.5.0.
+- Project: https://github.com/lichess-org/chessground
+- License: GNU GPL version 3.0 or later
+- It provides touch-friendly drag-and-drop, move animation, arrows and a small DOM-diffing board renderer.
+
+## chess.js
+- Project: https://github.com/jhlywa/chess.js
+- License: BSD 2-Clause

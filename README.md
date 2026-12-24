@@ -1,7 +1,42 @@
 # cheass
 
-A minimal, landscape-first chess analysis PWA for Android.
+A landscape-first chess analysis workspace, designed for Android phones and installable as a PWA.
 
-## Status
+## Design goals
 
-The project is under active development. See `docs/ROADMAP.md` for the implementation plan.
+- The chessboard is the main interface. No dashboard, feeds or decorative panels.
+- Touch, tap and drag are handled by Chessground; legal chess rules are handled by chess.js.
+- Stockfish runs in a dedicated single-thread Web Worker, away from the UI thread.
+- The app works offline after the first successful installation and engine asset cache.
+- Board, Edit and PGN stay in one compact workspace.
+
+## Development
+
+```sh
+npm install
+npm run dev
+```
+
+The development and production scripts fetch the two upstream Stockfish 19 Lite single-thread files into `public/engine`. This avoids checking generated engine binaries into the source tree.
+
+```sh
+npm run check
+npm run build
+```
+
+## Current functionality
+
+- Legal moves, drag-and-drop and tap-to-move, check state and promotion selection.
+- Undo/redo by move navigation, restart, board flip, FEN and PGN copy.
+- Free-position editor: place, erase and move pieces, set side to move, castling rights, en-passant square and move counters.
+- PGN import from text or file, with ply-by-ply navigation.
+- Stockfish evaluation, MultiPV lines, best/alternative move arrows and depth control.
+- Installable PWA with an offline cache for the app and engine assets.
+
+## Planned
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for per-move review, classification and accuracy, opening explorer, tactical motifs, annotated PGN and the future Telegram integration.
+
+## Third-party licenses
+
+The application is licensed under GPL-3.0-only. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

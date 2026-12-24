@@ -11,20 +11,21 @@ export default defineConfig({
       manifest: {
         name: 'cheass',
         short_name: 'cheass',
-        description: 'Minimal chess analysis workspace',
-        theme_color: '#111311',
-        background_color: '#111311',
+        description: 'Minimal landscape-first chess analysis',
+        theme_color: '#101310',
+        background_color: '#101310',
         display: 'standalone',
         orientation: 'landscape',
         start_url: '/',
         icons: [
-          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
-        ]
+          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,wasm}'],
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024
-      }
-    })
-  ]
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        navigateFallback: '/index.html',
+      },
+    }),
+  ],
 })

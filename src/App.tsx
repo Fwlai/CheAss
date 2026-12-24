@@ -13,7 +13,7 @@ type PieceColor = 'white' | 'black'
 type PendingPromotion = { from: string; to: string; color: PieceColor }
 type OpeningInfo = { eco: string; name: string }
 type OpeningRow = [string, string, string]
-type ReviewPosition = { fen: string; terminalWdl: [number, number, number] | null }
+type ReviewPosition = { fen: string; turn: 'w' | 'b'; terminalWdl: [number, number, number] | null }
 type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; index: number; depth: number }
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
@@ -132,6 +132,8 @@ export default function App() {
   const [explorerDataKey, setExplorerDataKey] = useState('')
   const [explorerLoading, setExplorerLoading] = useState(false)
   const [explorerError, setExplorerError] = useState('')
+  const [pgnHeaders, setPgnHeaders] = useState<Record<string, string>>({})
+  const [pgnComments, setPgnComments] = useState<{ fen: string; comment: string }[]>([])
   const [editorFen, setEditorFen] = useState(START_FEN)
   const [editorRole, setEditorRole] = useState<EditorRole>('queen')
   const [editorColor, setEditorColor] = useState<PieceColor>('white')
@@ -445,7 +447,7 @@ export default function App() {
       const current = session.positions[session.index]
       if (current.terminalWdl) {
         session.results[session.index] = {
-          depth: 0, score: 0, mate: null, pv: [], multipv: 1,
+          depth: 0, score: 0, mate: current.terminalWdl[2] === 1000 ? -10 : null, pv: [], multipv: 1,
           nodes: 0, nps: 0, time: 0, wdl: current.terminalWdl,
         }
         session.index += 1
@@ -459,7 +461,7 @@ export default function App() {
 
     session.active = false
     reviewSessionRef.current = null
-    setGameReview(buildGameReview(session.moves, session.results))
+    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn)))
     setReviewProgress(null)
     setReviewing(false)
     setEngineStatus('Ready')
@@ -477,6 +479,7 @@ export default function App() {
       const positions: ReviewPosition[] = []
       const pushPosition = () => positions.push({
         fen: position.fen(),
+        turn: position.turn(),
         terminalWdl: terminalWdl(position),
       })
       pushPosition()
@@ -590,6 +593,8 @@ export default function App() {
   const resetGame = () => {
     cancelReview(false)
     setGameReview(null)
+    setPgnHeaders({})
+    setPgnComments([])
     const next = new Chess()
     rootFenRef.current = START_FEN
     movesRef.current = []
@@ -649,6 +654,8 @@ export default function App() {
     try {
       cancelReview(false)
       setGameReview(null)
+      setPgnHeaders({})
+      setPgnComments([])
       const next = new Chess(editorFen)
       rootFenRef.current = editorFen
       movesRef.current = []
@@ -695,6 +702,8 @@ export default function App() {
       loaded.loadPgn(pgnText, { strict: false })
       const headers = loaded.getHeaders()
       const start = headers.FEN || START_FEN
+      setPgnHeaders(headers)
+      setPgnComments(loaded.getComments())
       const history = loaded.history({ verbose: true })
       rootFenRef.current = start
       movesRef.current = history
@@ -728,11 +737,53 @@ export default function App() {
     }
   }
 
-  const copyPgn = async () => {
+  const buildPgn = (annotated: boolean) => {
+    const output = new Chess(rootFen)
+    for (const [key, value] of Object.entries(pgnHeaders)) {
+      if (key !== 'SetUp' && key !== 'FEN') output.setHeader(key, value)
+    }
+    if (rootFen !== START_FEN) {
+      output.setHeader('SetUp', '1')
+      output.setHeader('FEN', rootFen)
+    }
+
+    const commentsByFen = new Map<string, string[]>()
+    for (const item of pgnComments) {
+      const comments = commentsByFen.get(item.fen) ?? []
+      comments.push(item.comment)
+      commentsByFen.set(item.fen, comments)
+    }
+
+    const moves = movesRef.current.slice()
+    for (let index = 0; index < moves.length; index += 1) {
+      const move = moves[index]
+      output.move({ from: move.from, to: move.to, promotion: move.promotion })
+      const comments = commentsByFen.get(output.fen())
+      const originalComment = comments?.shift()
+      const annotations: string[] = []
+      if (originalComment) annotations.push(originalComment)
+
+      const reviewMove = annotated ? gameReview?.moves[index] : undefined
+      if (reviewMove && reviewMove.grade !== 'Unrated') {
+        const loss = reviewMove.expectedPointsLoss
+        annotations.push(
+          'cheass ' + reviewMove.grade +
+          (loss === null ? '' : ' · EP loss ' + loss.toFixed(3))
+        )
+      }
+      const evaluation = annotated ? gameReview?.evaluations[index + 1] : undefined
+      if (evaluation !== undefined && evaluation !== null) {
+        annotations.push('eval ' + (evaluation > 0 ? '+' : '') + evaluation.toFixed(2))
+      }
+      if (annotations.length) output.setComment(annotations.join(' | '))
+    }
+
+    return output.pgn()
+  }
+
+  const copyPgn = async (annotated = false) => {
     try {
-      const output = replay(rootFen, moveHistory, cursor)
-      if (rootFen !== START_FEN) { output.setHeader('SetUp', '1'); output.setHeader('FEN', rootFen) }
-      await navigator.clipboard.writeText(output.pgn())
+      await navigator.clipboard.writeText(buildPgn(annotated))
       setError('')
     } catch {
       setError('Could not export this PGN.')
@@ -760,6 +811,14 @@ export default function App() {
     }
     return rows
   }, [moveHistory])
+
+  const evaluationPoints = gameReview?.evaluations ?? []
+  const graphCoordinates = evaluationPoints.map((score, index) => {
+    const x = evaluationPoints.length <= 1 ? 0 : (index / (evaluationPoints.length - 1)) * 300
+    const bounded = Math.max(-5, Math.min(5, score ?? 0))
+    const y = 32 - bounded * 5.2
+    return x.toFixed(1) + ',' + y.toFixed(1)
+  }).join(' ')
 
   const pvLines = engineLines.slice(0, multiPv)
   const status = statusFor(game)
@@ -975,11 +1034,21 @@ export default function App() {
                 {reviewProgress && <span>{reviewProgress.done}/{reviewProgress.total} positions</span>}
               </div>
               {gameReview && (
+                <>
+                <div className="evaluation-graph">
+                  <div className="section-label">EVALUATION</div>
+                  <svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="White-perspective evaluation over the game">
+                    <line x1="0" y1="32" x2="300" y2="32" />
+                    <polyline points={graphCoordinates} />
+                  </svg>
+                </div>
                 <div className="review-summary">
                   <div><span>White</span><strong>{gameReview.whiteAccuracy === null ? '—' : gameReview.whiteAccuracy + '%'}</strong></div>
                   <div><span>Black</span><strong>{gameReview.blackAccuracy === null ? '—' : gameReview.blackAccuracy + '%'}</strong></div>
                   <small>EP-based estimate · {gameReview.analyzedMoves}/{gameReview.moves.length} moves rated · not Chess.com CAPS2</small>
                 </div>
+                <button className="annotated-export" onClick={() => copyPgn(true)}>Copy annotated PGN</button>
+                </>
               )}
               <div className="review-controls">
                 <button onClick={() => gotoPly(0)} disabled={reviewing || cursor === 0}>⇤</button>

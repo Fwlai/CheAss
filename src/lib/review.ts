@@ -12,6 +12,7 @@ export type MoveReview = {
 
 export type GameReview = {
   moves: MoveReview[]
+  evaluations: (number | null)[]
   whiteAccuracy: number | null
   blackAccuracy: number | null
   analyzedMoves: number
@@ -40,7 +41,7 @@ function sideAccuracy(moves: MoveReview[], color: 'w' | 'b') {
   return Math.round(Math.max(0, Math.min(1, 1 - averageLoss)) * 100)
 }
 
-export function buildGameReview(moves: Move[], positions: (EngineLine | null)[]): GameReview {
+export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[]): GameReview {
   const reviewed: MoveReview[] = moves.map((move, index) => {
     const before = positions[index]?.wdl
     const after = positions[index + 1]?.wdl
@@ -59,8 +60,18 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[])
     }
   })
 
+  const evaluations = positions.map((line, index) => {
+    if (!line) return null
+    const side = turns[index] ?? 'w'
+    const score = line.mate !== null
+      ? (line.mate > 0 ? 10 : -10)
+      : line.score
+    return score * (side === 'w' ? 1 : -1)
+  })
+
   return {
     moves: reviewed,
+    evaluations,
     whiteAccuracy: sideAccuracy(reviewed, 'w'),
     blackAccuracy: sideAccuracy(reviewed, 'b'),
     analyzedMoves: reviewed.filter((move) => move.expectedPointsLoss !== null).length,

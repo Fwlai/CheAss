@@ -111,6 +111,7 @@ function statusFor(game: Chess) {
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('board')
+  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   const [game, setGame] = useState(() => new Chess())
   const [rootFen, setRootFen] = useState(START_FEN)
   const [moveHistory, setMoveHistory] = useState<Move[]>([])
@@ -165,6 +166,13 @@ export default function App() {
   cursorRef.current = cursor
   modeRef.current = mode
   flippedRef.current = flipped
+
+  useEffect(() => {
+    const phoneLandscape = window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)')
+    const syncPanel = () => setPanelOpen(modeRef.current === 'board' ? !phoneLandscape.matches : true)
+    phoneLandscape.addEventListener('change', syncPanel)
+    return () => phoneLandscape.removeEventListener('change', syncPanel)
+  }, [])
   editorFenRef.current = editorFen
   fenRef.current = mode === 'edit' ? editorFen : game.fen()
   depthRef.current = depth
@@ -566,8 +574,9 @@ export default function App() {
       }
       setEngineStatus('Engine unavailable')
     })
-    engine.start()
+    const startTimer = window.setTimeout(() => engine.start(), 180)
     return () => {
+      window.clearTimeout(startTimer)
       offReady()
       offLines()
       offBest()
@@ -730,6 +739,7 @@ export default function App() {
       setCursor(history.length)
       setGame(loaded)
       setMode('pgn')
+      setPanelOpen(true)
       setError('')
     } catch {
       setError('Could not read this PGN. Check its syntax and try again.')
@@ -812,6 +822,7 @@ export default function App() {
       setMode(next)
       setError('')
     }
+    setPanelOpen(next !== 'board' || !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   }
 
   const movePairs = useMemo(() => {
@@ -860,10 +871,11 @@ export default function App() {
           <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
           <button title="Copy FEN" onClick={copyFen}>FEN</button>
           <button title="Copy PGN" onClick={() => copyPgn()}>PGN</button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide tools' : 'Show tools'} aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>{panelOpen ? 'Hide' : 'Tools'}</button>
         </div>
       </header>
 
-      <section className="workspace">
+      <section className={panelOpen ? "workspace" : "workspace panel-hidden"}>
         <div className="board-zone">
           <div className="eval-track" aria-label={'Evaluation ' + scoreText}>
             <div className="eval-white" style={{ height: evalHeight + '%' }} />

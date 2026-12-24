@@ -505,3 +505,54 @@ select, input, textarea {
 
 .grade-book { background: #283d43; color: #a9ced1; }
 .grade-missed-win { background: #4a2d42; color: #e4b1d3; }
+
+
+/* Compact phone workspace: let the board own the landscape screen. */
+.panel-toggle {
+  border: 1px solid #354034 !important;
+  background: #202820 !important;
+  color: #c6d3bc !important;
+}
+.panel-toggle.active {
+  border-color: #667b5c !important;
+  background: #2b3828 !important;
+}
+.workspace.panel-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace.panel-hidden .side-panel {
+  display: none;
+}
+.workspace.panel-hidden .board-frame {
+  width: min(calc(100dvh - 67px), calc(100vw - 42px));
+}
+.workspace.panel-hidden .eval-track {
+  height: min(calc(100dvh - 67px), calc(100vw - 42px));
+}
+@media (max-width: 740px) and (orientation: landscape) {
+  .workspace.panel-hidden {
+    padding: 5px 8px;
+  }
+  .workspace.panel-hidden .board-frame {
+    width: min(calc(100dvh - 50px), calc(100vw - 28px));
+  }
+  .workspace.panel-hidden .eval-track {
+    height: min(calc(100dvh - 50px), calc(100vw - 28px));
+  }
+  .top-actions {
+    gap: 2px;
+  }
+  .top-actions button {
+    min-width: 30px;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 420px) {
+  .topbar {
+    gap: 7px;
+  }
+  .top-actions button {
+    min-width: 28px;
+    padding-inline: 6px;
+  }
+}

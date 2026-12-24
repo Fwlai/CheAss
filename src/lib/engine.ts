@@ -30,7 +30,7 @@ export class ChessEngine {
 
   start() {
     if (this.worker) return
-    this.worker = new Worker(import.meta.env.BASE_URL + 'engine/stockfish-19-lite-single.js')
+    this.worker = new Worker(import.meta.env.BASE_URL + 'engine/19.0.2/stockfish-19-lite-single.js')
     this.worker.onmessage = (event: MessageEvent<string>) => this.handleMessage(String(event.data))
     this.worker.onerror = () => this.errorListeners.forEach((listener) => listener())
     this.worker.postMessage('uci')

@@ -12,19 +12,21 @@ A quiet, fast chess workspace for Android. Landscape is the primary layout; port
 - Stockfish 19 Lite single-threaded WASM inside a Web Worker. The lighter model is chosen for small downloads and broad device compatibility; it does not require SharedArrayBuffer.
 - Board: legal moves, tap/drag movement, promotion chooser, check/draw status, flip, undo/redo by move navigation and new game.
 - Edit: free piece movement, place/erase tools, side to move, castling, en-passant and move counters, FEN load and analysis for valid positions.
-- PGN: text/file import and navigation through every parsed ply.
-- Live evaluation, MultiPV 1-3, engine depth and best/alternative move arrows.
-- PWA app shell and engine files are included in the offline precache.
+- PGN: text/file import and navigation through every parsed mainline ply.
+- Full-game sequential Stockfish review using one worker, EP-loss move labels, a white-perspective evaluation graph and annotated PGN export.
+- Book tags for prefixes found in the local opening database; conservative Missed Win heuristic for a large lost winning edge.
+- Lichess Opening Explorer loaded only on demand, with aggregate results and popular moves.
+- Live evaluation, MultiPV 1-3, engine depth, nodes and best/alternative move arrows.
+- PWA app shell, engine and local opening data are included in the offline precache.
 
 ## Next implementation passes
 
-1. **Game review:** analyze every position in a PGN, cache the result, add an evaluation graph and export annotated PGN.
-2. **Move quality:** public Expected Points-loss classifications where possible; Brilliant/Great/Missed Win/Tricky require separate criteria. Accuracy remains explicitly an approximation because Chess.com's full CAPS2 formula is proprietary.
-3. **Opening layer:** opening names and variation lookup, followed by a network-backed explorer with results/popularity and a small local cache.
-4. **Tactical layer:** engine-backed candidate threats plus clearly marked heuristic motifs (forks, pins, skewers, hanging pieces and mate threats).
-5. **Persistence and settings:** local IndexedDB game library, configurable board/pieces, sounds, engine resources and saved preferences.
-6. **Telegram:** a separate bot service that accepts a Chess.com username, fetches public games through supported interfaces, reviews selected games and sends concise reports. Keep the core analysis reusable and do not store Chess.com passwords or session cookies.
-7. **Telegram Mini App:** a small quick-play board that shares the chess rules and game format with the PWA.
+1. **Move-quality depth:** implement carefully tested Brilliant/Great/Tricky criteria using candidate lines and material context; improve Missed Win confidence and opening-book coverage.
+2. **Tactical layer:** engine-backed candidate threats plus clearly marked motifs (forks, pins, skewers, hanging pieces and mate threats).
+3. **Persistence and settings:** IndexedDB game library, configurable board/pieces, sounds, engine resources and saved preferences.
+4. **PGN fidelity:** preserve variations, comments and NAGs through import, review and export.
+5. **Telegram:** a separate bot service that accepts a Chess.com username, fetches public games through supported interfaces, reviews selected games and sends concise reports. Keep the core analysis reusable and do not store Chess.com passwords or session cookies.
+6. **Telegram Mini App:** a small quick-play board that shares the chess rules and game format with the PWA.
 
 ## Performance guardrails
 
@@ -40,4 +42,7 @@ A quiet, fast chess workspace for Android. Landscape is the primary layout; port
 - The lite Stockfish network is intentionally weaker than the full large network.
 - Arbitrary editor positions can be arranged, but Stockfish/chess.js analysis requires a position they can parse.
 - Chess.com accuracy is not reproduced exactly; CAPS2 is not fully public.
-- PGN variations and comments need a later dedicated preservation pass.
+- PGN mainline review is implemented; complete variation/NAG/comment round-tripping still needs a dedicated pass.
+- Opening Explorer uses Lichess aggregate data and requires a connection; the local opening labels work offline.
+- Book labels mean the played prefix matches the bundled opening dataset, not that every move is objectively best.
+- Missed Win is a conservative in-house heuristic and not an official Chess.com label implementation.

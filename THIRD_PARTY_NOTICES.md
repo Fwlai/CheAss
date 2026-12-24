@@ -22,3 +22,8 @@ The offline opening labels are derived from the Lichess chess-openings dataset (
 - Project: https://github.com/lichess-org/chess-openings
 - Data license: CC0 1.0 Public Domain Dedication
 - The dataset is prepared into a compact JSON file during build and precached for offline use.
+
+## Lichess Opening Explorer
+The optional live opening lookup uses the public Lichess Opening Explorer API.
+- API documentation: https://github.com/lichess-org/api
+- The request is made only when the user explicitly opens the Explorer; responses are cached in memory to avoid repeated queries.

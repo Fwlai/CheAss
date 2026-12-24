@@ -29,13 +29,17 @@ npm run build
 - Legal moves, drag-and-drop and tap-to-move, check state and promotion selection.
 - Undo/redo by move navigation, restart, board flip, FEN and PGN copy.
 - Free-position editor: place, erase and move pieces, set side to move, castling rights, en-passant square and move counters.
-- PGN import from text or file, with ply-by-ply navigation.
-- Stockfish evaluation, MultiPV lines, best/alternative move arrows and depth control.
-- Installable PWA with an offline cache for the app and engine assets.
+- PGN import from text or file, ply-by-ply navigation, sequential game review and an evaluation graph.
+- Move labels for Book (database match), Best, Excellent, Good, Inaccuracy, Mistake, Blunder and a conservative Missed Win heuristic.
+- Expected-Points-based accuracy estimate, with the formula explicitly marked as an approximation rather than Chess.com CAPS2.
+- Annotated PGN export with move grades and evaluation comments.
+- Stockfish evaluation, MultiPV lines, best/alternative move arrows, depth and node display.
+- Manual Lichess Opening Explorer lookup with W/D/L and popular continuations; it does not poll the API while moves are played.
+- Installable PWA with an offline cache for the app, Stockfish and local opening names.
 
 ## Planned
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for per-move review, classification and accuracy, opening explorer, tactical motifs, annotated PGN and the future Telegram integration.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for tactical motifs, deeper move-quality heuristics, local game storage, preferences and the future Telegram bot/Mini App.
 
 ## Third-party licenses
 

@@ -1,7 +1,7 @@
 import { mkdir, writeFile, stat } from 'node:fs/promises'
 
-const target = 'public/engine'
 const version = '19.0.2'
+const target = 'public/engine/' + version
 const files = ['stockfish-19-lite-single.js', 'stockfish-19-lite-single.wasm']
 const sources = [
   'https://github.com/nmrugg/stockfish.js/releases/download/v' + version + '/',

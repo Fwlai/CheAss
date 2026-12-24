@@ -4,6 +4,10 @@ export type EngineLine = {
   mate: number | null
   pv: string[]
   multipv: number
+  nodes: number
+  nps: number
+  time: number
+  wdl: [number, number, number] | null
 }
 
 type LineListener = (lines: EngineLine[]) => void
@@ -31,6 +35,7 @@ export class ChessEngine {
     if (line === 'uciok') {
       this.worker?.postMessage('setoption name Hash value 32')
       this.worker?.postMessage('setoption name MultiPV value ' + this.multiPv)
+      this.worker?.postMessage('setoption name UCI_ShowWDL value true')
       this.worker?.postMessage('isready')
       return
     }
@@ -45,6 +50,13 @@ export class ChessEngine {
       const cp = line.match(/\bscore cp (-?\d+)/)
       const mate = line.match(/\bscore mate (-?\d+)/)
       const pv = line.match(/\bpv (.+)$/)?.[1]?.trim().split(/\s+/) ?? []
+      const nodes = Number(line.match(/\bnodes (\d+)/)?.[1] ?? 0)
+      const nps = Number(line.match(/\bnps (\d+)/)?.[1] ?? 0)
+      const time = Number(line.match(/\btime (\d+)/)?.[1] ?? 0)
+      const wdlMatch = line.match(/\bwdl (\d+) (\d+) (\d+)/)
+      const wdl: [number, number, number] | null = wdlMatch
+        ? [Number(wdlMatch[1]), Number(wdlMatch[2]), Number(wdlMatch[3])]
+        : null
       if (depth && (cp || mate) && pv.length) {
         this.lines.set(multipv, {
           depth,
@@ -52,6 +64,10 @@ export class ChessEngine {
           mate: mate ? Number(mate[1]) : null,
           pv,
           multipv,
+          nodes,
+          nps,
+          time,
+          wdl,
         })
         this.lineListeners.forEach((listener) => {
           listener(Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv))

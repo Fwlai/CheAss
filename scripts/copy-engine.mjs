@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile, stat } from 'node:fs/promises'
 
 const target = 'public/engine'
 const version = '19.0.2'
@@ -13,6 +13,16 @@ const sources = [
 await mkdir(target, { recursive: true })
 
 for (const file of files) {
+  const minimum = file.endsWith('.wasm') ? 1000000 : 10000
+  if (!process.env.CHEASS_REFRESH_ASSETS) {
+    try {
+      const existing = await stat(target + '/' + file)
+      if (existing.size >= minimum) {
+        console.log('Using cached ' + file + ' (' + existing.size + ' bytes)')
+        continue
+      }
+    } catch { /* fetch the missing asset */ }
+  }
   let asset = null
   const failures = []
   for (const source of sources) {
@@ -27,7 +37,6 @@ for (const file of files) {
         continue
       }
       const bytes = Buffer.from(await response.arrayBuffer())
-      const minimum = file.endsWith('.wasm') ? 1000000 : 10000
       if (bytes.length < minimum) {
         failures.push(source + file + ': unexpected file size ' + bytes.length)
         continue
@@ -46,6 +55,14 @@ for (const file of files) {
 }
 
 console.log('Stockfish 19 Lite single-thread engine is ready.')
+
+try {
+  const existing = await stat('public/openings.json')
+  if (existing.size >= 100000 && !process.env.CHEASS_REFRESH_ASSETS) {
+    console.log('Using cached opening database (' + existing.size + ' bytes).')
+    process.exit(0)
+  }
+} catch { /* build the opening database */ }
 
 const openingFiles = ['a.tsv', 'b.tsv', 'c.tsv', 'd.tsv', 'e.tsv']
 const openingSources = [

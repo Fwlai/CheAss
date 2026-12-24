@@ -58,6 +58,12 @@ function lineToSan(fen: string, pv: string[]) {
   return san.join(' ')
 }
 
+function compactNodes(value = 0) {
+  if (value >= 1_000_000) return (value / 1_000_000).toFixed(1) + 'M'
+  if (value >= 10_000) return Math.round(value / 1_000) + 'k'
+  return String(value)
+}
+
 function scoreLabel(line: EngineLine | undefined, turn: 'w' | 'b') {
   if (!line) return '—'
   const perspective = turn === 'b' ? -1 : 1
@@ -318,6 +324,22 @@ export default function App() {
 
     return () => { cancelled = true }
   }, [moveHistory, cursor, rootFen, mode])
+
+  useEffect(() => {
+    const resumeOrPause = () => {
+      const engine = engineRef.current
+      if (!engine) return
+      if (document.visibilityState === 'hidden') {
+        engine.stop()
+        setEngineStatus('Paused')
+      } else if (modeRef.current !== 'edit') {
+        setEngineStatus('Analyzing')
+        engine.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+      }
+    }
+    document.addEventListener('visibilitychange', resumeOrPause)
+    return () => document.removeEventListener('visibilitychange', resumeOrPause)
+  }, [])
 
   useEffect(() => {
     const engine = new ChessEngine()
@@ -700,7 +722,7 @@ export default function App() {
             <div className="panel-content">
               <div className="eval-summary">
                 <div className="eval-number">{scoreText}</div>
-                <div className="analysis-meta"><span>Depth {primaryLine?.depth ?? '—'}</span><span>Stockfish 19 Lite</span></div>
+                <div className="analysis-meta"><span>Depth {primaryLine?.depth ?? '—'} · {compactNodes(primaryLine?.nodes)} nodes</span><span>Stockfish 19 Lite</span></div>
               </div>
 
               <div className="analysis-controls">

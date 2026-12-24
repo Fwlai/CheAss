@@ -317,8 +317,9 @@ select, input, textarea {
   .panel-heading { min-height: 43px; }
   .panel-content { padding: 9px 12px; }
 }
-@media (max-width: 740px), (orientation: portrait) {
+@media (orientation: portrait) {
   .app-shell { height: auto; min-height: 100dvh; overflow: visible; }
+  .topbar { position: sticky; top: 0; z-index: 20; }
   .workspace { display: flex; flex-direction: column; min-height: auto; overflow: visible; gap: 12px; }
   .board-zone { width: 100%; min-height: 0; overflow: visible; }
   .board-frame { width: min(91vw, calc(100dvh - 295px)); }
@@ -327,7 +328,30 @@ select, input, textarea {
   .panel-content { overflow-y: auto; }
   .portrait-note { display: block; padding: 0 12px 9px; text-align: center; color: #667164; font-size: 9px; }
 }
-@media (max-width: 420px) {
+@media (max-width: 740px) and (orientation: landscape) {
+  .topbar { height: 39px; gap: 12px; padding: 0 10px; }
+  .brand { font-size: 18px; }
+  .mode-tabs button, .top-actions button { height: 28px; padding: 0 8px; font-size: 10px; }
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 30vw);
+    gap: 10px;
+    padding: 6px 9px;
+  }
+  .board-zone { width: auto; min-height: 0; overflow: hidden; gap: 5px; }
+  .board-frame { width: min(calc(100dvh - 54px), calc(100vw - 245px)); }
+  .eval-track { width: 5px; min-width: 5px; height: min(calc(100dvh - 54px), calc(100vw - 245px)); }
+  .side-panel { width: auto; max-width: none; min-height: 0; max-height: none; height: 100%; }
+  .panel-heading { min-height: 40px; padding: 0 9px; }
+  .panel-content { padding: 8px 9px; }
+  .eval-number { font-size: 27px; }
+  .analysis-controls { margin: 9px 0; }
+  .pv-line { padding: 7px 0; }
+  .game-actions { margin-top: 8px; }
+  .move-list { margin-top: 10px; }
+  .panel-footer { min-height: 26px; padding: 0 8px; font-size: 6px; }
+}
+@media (max-width: 420px) and (orientation: portrait) {
   .topbar { height: 43px; gap: 12px; padding: 0 10px; }
   .brand { font-size: 18px; }
   .mode-tabs button, .top-actions button { padding: 0 8px; font-size: 11px; }

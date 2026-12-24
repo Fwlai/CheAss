@@ -502,3 +502,6 @@ select, input, textarea {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+.grade-book { background: #283d43; color: #a9ced1; }
+.grade-missed-win { background: #4a2d42; color: #e4b1d3; }

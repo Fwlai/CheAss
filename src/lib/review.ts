@@ -1,7 +1,7 @@
 import type { Move } from 'chess.js'
 import type { EngineLine } from './engine'
 
-export type MoveGrade = 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder' | 'Unrated'
+export type MoveGrade = 'Book' | 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder' | 'Missed Win' | 'Unrated'
 
 export type MoveReview = {
   ply: number
@@ -34,14 +34,14 @@ export function classifyExpectedPointsLoss(loss: number): MoveGrade {
 
 function sideAccuracy(moves: MoveReview[], color: 'w' | 'b') {
   const losses = moves
-    .filter((move) => move.color === color && move.expectedPointsLoss !== null)
+    .filter((move) => move.color === color && move.grade !== 'Book' && move.expectedPointsLoss !== null)
     .map((move) => move.expectedPointsLoss as number)
   if (!losses.length) return null
   const averageLoss = losses.reduce((sum, loss) => sum + loss, 0) / losses.length
   return Math.round(Math.max(0, Math.min(1, 1 - averageLoss)) * 100)
 }
 
-export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[]): GameReview {
+export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[], bookFlags: boolean[] = []): GameReview {
   const reviewed: MoveReview[] = moves.map((move, index) => {
     const before = positions[index]?.wdl
     const after = positions[index + 1]?.wdl
@@ -49,13 +49,18 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[],
       return { ply: index + 1, color: move.color, grade: 'Unrated', expectedPointsLoss: null }
     }
 
+    if (bookFlags[index]) {
+      return { ply: index + 1, color: move.color, grade: 'Book', expectedPointsLoss: null }
+    }
+
     const bestExpected = expectedPoints(before, 'win')
     const actualExpected = expectedPoints(after, 'loss')
     const loss = Math.max(0, Math.min(1, bestExpected - actualExpected))
+    const missedWin = bestExpected >= 0.90 && actualExpected < 0.80 && loss >= 0.10
     return {
       ply: index + 1,
       color: move.color,
-      grade: classifyExpectedPointsLoss(loss),
+      grade: missedWin ? 'Missed Win' : classifyExpectedPointsLoss(loss),
       expectedPointsLoss: loss,
     }
   })

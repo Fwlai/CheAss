@@ -14,7 +14,7 @@ type PendingPromotion = { from: string; to: string; color: PieceColor }
 type OpeningInfo = { eco: string; name: string }
 type OpeningRow = [string, string, string]
 type ReviewPosition = { fen: string; turn: 'w' | 'b'; terminalWdl: [number, number, number] | null }
-type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; index: number; depth: number }
+type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; bookFlags: boolean[]; index: number; depth: number }
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const GLYPHS: Record<string, string> = {
@@ -94,7 +94,7 @@ function terminalWdl(game: Chess): [number, number, number] | null {
 function gradeCode(grade: MoveGrade) {
   const codes: Record<MoveGrade, string> = {
     Best: 'B', Excellent: '!', Good: 'G',
-    Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—',
+    Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—', Book: 'BK', 'Missed Win': 'MW',
   }
   return codes[grade]
 }
@@ -461,7 +461,7 @@ export default function App() {
 
     session.active = false
     reviewSessionRef.current = null
-    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn)))
+    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn), session.bookFlags))
     setReviewProgress(null)
     setReviewing(false)
     setEngineStatus('Ready')
@@ -493,6 +493,22 @@ export default function App() {
         positions,
         results: Array(positions.length).fill(null),
         moves,
+        bookFlags: (() => {
+          const prefixes = new Set<string>()
+          for (const sequence of openingsRef.current?.keys() ?? []) {
+            const tokens = sequence.split(' ')
+            for (let length = 1; length <= tokens.length; length += 1) {
+              prefixes.add(tokens.slice(0, length).join(' '))
+            }
+          }
+          const flags: boolean[] = []
+          const played: string[] = []
+          for (const move of moves) {
+            played.push(move.san)
+            flags.push(prefixes.has(played.join(' ')))
+          }
+          return flags
+        })(),
         index: 0,
         depth,
       }
@@ -1063,11 +1079,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
                     </button>
                   </div>
                 ))}

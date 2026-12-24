@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square, type Move } from 'chess.js'
 import { ChessEngine, type EngineLine } from './lib/engine'
-import { boardToFen, fenToBoard, PIECES, type PieceCode, squareAt } from './lib/positions'
+import { boardToFen, fenToBoard, PIECES, type PieceCode } from './lib/positions'
 
 type Mode = 'board' | 'edit' | 'pgn'
 const GLYPHS: Record<string, string> = {
@@ -19,7 +19,6 @@ function formatScore(line: EngineLine | null) {
 export default function App() {
   const [mode, setMode] = useState<Mode>('board')
   const [game, setGame] = useState(() => new Chess())
-  const [fen, setFen] = useState(START)
   const [flipped, setFlipped] = useState(false)
   const [selected, setSelected] = useState<Square | null>(null)
   const [legalTargets, setLegalTargets] = useState<Square[]>([])
@@ -34,7 +33,6 @@ export default function App() {
   const [editTurn, setEditTurn] = useState<'w' | 'b'>('w')
   const [editPiece, setEditPiece] = useState<PieceCode | null>('P')
   const [editFen, setEditFen] = useState(START)
-  const [historyIndex, setHistoryIndex] = useState(-1)
   const [historyMoves, setHistoryMoves] = useState<Move[]>([])
   const engineRef = useRef<ChessEngine | null>(null)
 
@@ -62,7 +60,6 @@ export default function App() {
 
   useEffect(() => {
     if (mode === 'edit') return
-    setFen(game.fen())
     setSelected(null)
     setLegalTargets([])
     setLine(null)
@@ -78,7 +75,6 @@ export default function App() {
     setGame(next)
     const history = next.history({ verbose: true })
     setHistoryMoves(history)
-    setHistoryIndex(history.length - 1)
     setLastMove(history.at(-1) ?? null)
   }, [])
 
@@ -265,7 +261,7 @@ export default function App() {
               <div className="move-list">
                 {movePairs.map((pair, index) => (
                   <div className="move-row" key={index}>
-                    <span>{index + 1}.</span><button onClick={() => setPgnError('Move-by-move replay is coming in the next review pass.')}>{pair[0]?.san}</button><button onClick={() => setPgnError('Move-by-move replay is coming in the next review pass.')}>{pair[1]?.san ?? ''}</button>
+                    <span>{index + 1}.</span><span>{pair[0]?.san}</span><span>{pair[1]?.san ?? ''}</span>
                   </div>
                 ))}
               </div>

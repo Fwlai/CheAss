@@ -46,3 +46,58 @@ for (const file of files) {
 }
 
 console.log('Stockfish 19 Lite single-thread engine is ready.')
+
+const openingFiles = ['a.tsv', 'b.tsv', 'c.tsv', 'd.tsv', 'e.tsv']
+const openingSources = [
+  'https://raw.githubusercontent.com/lichess-org/chess-openings/master/',
+  'https://cdn.jsdelivr.net/gh/lichess-org/chess-openings@master/',
+]
+const openingMap = new Map()
+
+function openingMoves(pgn) {
+  return pgn
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\$\d+/g, ' ')
+    .replace(/\d+\.(?:\.\.)?/g, ' ')
+    .replace(/1-0|0-1|1\/2-1\/2|\*/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+}
+
+for (const file of openingFiles) {
+  let source = null
+  const failures = []
+  for (const base of openingSources) {
+    try {
+      const response = await fetch(base + file, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(60000),
+        headers: { 'User-Agent': 'cheass-build/0.2.0' },
+      })
+      if (!response.ok) {
+        failures.push(base + file + ': HTTP ' + response.status)
+        continue
+      }
+      source = await response.text()
+      break
+    } catch (error) {
+      failures.push(base + file + ': ' + String(error))
+    }
+  }
+  if (!source) throw new Error('Could not download opening data ' + file + ': ' + failures.join('; '))
+
+  const rows = source.split(/\r?\n/)
+  for (const row of rows.slice(1)) {
+    const [eco, name, pgn] = row.split('\t')
+    if (!eco || !name || !pgn) continue
+    const moves = openingMoves(pgn)
+    if (moves && !openingMap.has(moves)) openingMap.set(moves, [moves, eco, name])
+  }
+}
+
+const openingData = JSON.stringify(Array.from(openingMap.values()))
+await writeFile('public/openings.json', openingData)
+console.log('Prepared ' + openingMap.size + ' offline opening lines (' + openingData.length + ' bytes).')

@@ -40,3 +40,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for per-move review, classification and a
 ## Third-party licenses
 
 The application is licensed under GPL-3.0-only. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Offline openings
+
+A compact set of Lichess opening names is prepared during build and precached with the app. It identifies the deepest known ECO/opening line for the current move sequence without a network request at runtime. The underlying opening-name dataset is CC0.

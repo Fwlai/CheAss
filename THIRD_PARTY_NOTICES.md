@@ -16,3 +16,9 @@ The chessboard interaction layer uses `@lichess-org/chessground` 10.5.0.
 ## chess.js
 - Project: https://github.com/jhlywa/chess.js
 - License: BSD 2-Clause
+
+## Lichess chess-openings dataset
+The offline opening labels are derived from the Lichess chess-openings dataset (`a.tsv` through `e.tsv`).
+- Project: https://github.com/lichess-org/chess-openings
+- Data license: CC0 1.0 Public Domain Dedication
+- The dataset is prepared into a compact JSON file during build and precached for offline use.

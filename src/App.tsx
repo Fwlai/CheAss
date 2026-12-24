@@ -48,7 +48,7 @@ function lineToSan(fen: string, pv: string[]) {
       const move = position.move({
         from: uci.slice(0, 2) as Square,
         to: uci.slice(2, 4) as Square,
-        promotion: (uci[4] as PieceSymbol | undefined) ?? 'q',
+        ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
       })
       san.push(move.san)
     } catch {
@@ -445,6 +445,16 @@ export default function App() {
     }
   }
 
+  const clearEditorBoard = () => {
+    const blank = '8/8/8/8/8/8/8/8 w - - 0 1'
+    groundRef.current?.set({ fen: blank, lastMove: [] } as never)
+    editorFenRef.current = blank
+    setEditorFen(blank)
+    setDeleteMode(false)
+    setPlaceMode(false)
+    setError('')
+  }
+
   const applyEditorPosition = () => {
     try {
       const next = new Chess(editorFen)
@@ -638,8 +648,8 @@ export default function App() {
           {mode === 'edit' ? (
             <div className="panel-content">
               <div className="editor-row editor-modes">
-                <button className={!placeMode ? 'selected' : ''} onClick={() => setPlaceMode(false)}>Move</button>
-                <button className={placeMode ? 'selected' : ''} onClick={() => setPlaceMode(true)}>Place</button>
+                <button className={!placeMode ? 'selected' : ''} onClick={() => { setPlaceMode(false); setDeleteMode(false) }}>Move</button>
+                <button className={placeMode && !deleteMode ? 'selected' : ''} onClick={() => { setPlaceMode(true); setDeleteMode(false) }}>Place</button>
                 <button className={deleteMode ? 'selected danger' : ''} onClick={() => { setDeleteMode(true); setPlaceMode(true) }}>Erase</button>
               </div>
               <div className="editor-row color-row">
@@ -681,6 +691,7 @@ export default function App() {
               <textarea className="fen-input" value={editorFen} onChange={(event) => { editorFenRef.current = event.target.value; setEditorFen(event.target.value) }} rows={3} spellCheck={false} />
               <div className="button-row">
                 <button className="secondary" onClick={loadEditorFen}>Load FEN</button>
+                <button className="secondary" onClick={clearEditorBoard}>Clear</button>
                 <button className="primary" onClick={applyEditorPosition}>Analyze</button>
               </div>
             </div>

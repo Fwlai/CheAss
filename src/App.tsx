@@ -9,6 +9,8 @@ type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
 type PendingPromotion = { from: string; to: string; color: PieceColor }
+type OpeningInfo = { eco: string; name: string }
+type OpeningRow = [string, string, string]
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const GLYPHS: Record<string, string> = {
@@ -97,6 +99,7 @@ export default function App() {
   const [pgnText, setPgnText] = useState('')
   const [error, setError] = useState('')
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null)
+  const [opening, setOpening] = useState<OpeningInfo | null>(null)
   const [editorFen, setEditorFen] = useState(START_FEN)
   const [editorRole, setEditorRole] = useState<EditorRole>('queen')
   const [editorColor, setEditorColor] = useState<PieceColor>('white')
@@ -116,6 +119,8 @@ export default function App() {
   const fenRef = useRef(game.fen())
   const depthRef = useRef(depth)
   const multiPvRef = useRef(multiPv)
+  const openingsRef = useRef<Map<string, OpeningInfo> | null>(null)
+  const openingsPromiseRef = useRef<Promise<Map<string, OpeningInfo>> | null>(null)
   const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
 
   gameRef.current = game
@@ -265,6 +270,54 @@ export default function App() {
       drawable: { enabled: false, visible: true },
     } as never)
   }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement])
+
+  useEffect(() => {
+    let cancelled = false
+    const played = moveHistory.slice(0, cursor).map((move) => move.san)
+
+    if (mode === 'edit' || rootFen !== START_FEN || played.length === 0) {
+      setOpening(null)
+      return
+    }
+
+    const loadOpeningMap = async (): Promise<Map<string, OpeningInfo>> => {
+      if (openingsRef.current) return openingsRef.current
+      if (!openingsPromiseRef.current) {
+        openingsPromiseRef.current = fetch(import.meta.env.BASE_URL + 'openings.json')
+          .then((response) => {
+            if (!response.ok) throw new Error('Opening data is unavailable')
+            return response.json() as Promise<OpeningRow[]>
+          })
+          .then((rows) => {
+            const map = new Map<string, OpeningInfo>()
+            for (const [sequence, eco, name] of rows) {
+              if (!map.has(sequence)) map.set(sequence, { eco, name })
+            }
+            openingsRef.current = map
+            return map
+          })
+          .catch((error) => {
+            openingsPromiseRef.current = null
+            throw error
+          })
+      }
+      return openingsPromiseRef.current
+    }
+
+    loadOpeningMap().then((map) => {
+      if (cancelled) return
+      let match: OpeningInfo | null = null
+      for (let length = 1; length <= played.length; length++) {
+        const candidate = map.get(played.slice(0, length).join(' '))
+        if (candidate) match = candidate
+      }
+      setOpening(match)
+    }).catch(() => {
+      if (!cancelled) setOpening(null)
+    })
+
+    return () => { cancelled = true }
+  }, [moveHistory, cursor, rootFen, mode])
 
   useEffect(() => {
     const engine = new ChessEngine()
@@ -552,6 +605,13 @@ export default function App() {
             </div>
             <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
           </div>
+
+          {opening && mode !== 'edit' && (
+            <div className="opening-caption">
+              <span>{opening.eco}</span>
+              <strong>{opening.name}</strong>
+            </div>
+          )}
 
           {mode === 'edit' ? (
             <div className="panel-content">

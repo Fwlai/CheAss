@@ -3,6 +3,7 @@ import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
 import { buildGameReview, type GameReview, type MoveGrade } from './lib/review'
+import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePercentages, type ExplorerData } from './lib/explorer'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
@@ -126,6 +127,11 @@ export default function App() {
   const [gameReview, setGameReview] = useState<GameReview | null>(null)
   const [reviewing, setReviewing] = useState(false)
   const [reviewProgress, setReviewProgress] = useState<{ done: number; total: number } | null>(null)
+  const [explorerOpen, setExplorerOpen] = useState(false)
+  const [explorerData, setExplorerData] = useState<ExplorerData | null>(null)
+  const [explorerDataKey, setExplorerDataKey] = useState('')
+  const [explorerLoading, setExplorerLoading] = useState(false)
+  const [explorerError, setExplorerError] = useState('')
   const [editorFen, setEditorFen] = useState(START_FEN)
   const [editorRole, setEditorRole] = useState<EditorRole>('queen')
   const [editorColor, setEditorColor] = useState<PieceColor>('white')
@@ -148,6 +154,7 @@ export default function App() {
   const openingsRef = useRef<Map<string, OpeningInfo> | null>(null)
   const openingsPromiseRef = useRef<Promise<Map<string, OpeningInfo>> | null>(null)
   const reviewSessionRef = useRef<ReviewSession | null>(null)
+  const explorerAbortRef = useRef<AbortController | null>(null)
   const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
 
   gameRef.current = game
@@ -170,6 +177,9 @@ export default function App() {
     : 50
   const evalHeight = Math.max(2, Math.min(98, whiteScore))
   const scoreText = scoreLabel(primaryLine, game.turn())
+  const explorerMoves = moveHistory.slice(0, cursor).map((move) => move.from + move.to + (move.promotion ?? ''))
+  const currentExplorerKey = explorerKey(rootFen, explorerMoves)
+  const explorerStale = explorerDataKey !== currentExplorerKey
 
   const saveEditorPlacement = useCallback(() => {
     const api = groundRef.current
@@ -366,6 +376,53 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', resumeOrPause)
   }, [])
 
+  const loadExplorer = async () => {
+    const root = rootFenRef.current
+    const moves = movesRef.current.slice(0, cursorRef.current)
+      .map((move) => move.from + move.to + (move.promotion ?? ''))
+    const key = explorerKey(root, moves)
+    setExplorerOpen(true)
+    setExplorerError('')
+    const cached = cachedExplorer(key)
+    if (cached) {
+      setExplorerData(cached)
+      setExplorerDataKey(key)
+      setExplorerLoading(false)
+      return
+    }
+
+    explorerAbortRef.current?.abort()
+    const controller = new AbortController()
+    explorerAbortRef.current = controller
+    setExplorerLoading(true)
+    try {
+      const result = await fetchExplorer(root, moves, controller.signal)
+      if (controller.signal.aborted) return
+      setExplorerData(result)
+      setExplorerDataKey(key)
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setExplorerError(reason instanceof Error ? reason.message : 'Opening Explorer could not be reached.')
+      }
+    } finally {
+      if (explorerAbortRef.current === controller) {
+        explorerAbortRef.current = null
+        setExplorerLoading(false)
+      }
+    }
+  }
+
+  const toggleExplorer = () => {
+    if (explorerOpen) {
+      explorerAbortRef.current?.abort()
+      explorerAbortRef.current = null
+      setExplorerLoading(false)
+      setExplorerOpen(false)
+    } else {
+      loadExplorer()
+    }
+  }
+
   const cancelReview = (resume = true) => {
     const session = reviewSessionRef.current
     if (!session) return
@@ -448,6 +505,8 @@ export default function App() {
       setError('This PGN could not be replayed from its starting position.')
     }
   }
+
+  useEffect(() => () => explorerAbortRef.current?.abort(), [])
 
   useEffect(() => {
     const engine = new ChessEngine()
@@ -770,8 +829,70 @@ export default function App() {
               <span className="panel-title">{mode === 'edit' ? 'Position editor' : mode === 'pgn' ? 'Game review' : 'Analysis'}</span>
               <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
             </div>
-            <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
+            <div className="panel-heading-actions">
+              {mode !== 'edit' && <button className={'panel-action' + (explorerOpen ? ' active' : '')} onClick={toggleExplorer}>Explorer</button>}
+              <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
+            </div>
           </div>
+
+          {explorerOpen && mode !== 'edit' && (
+            <section className="explorer-panel">
+              <div className="explorer-heading">
+                <div>
+                  <span className="section-label">LICHESS DATABASE</span>
+                  <strong>{explorerData?.opening ? explorerData.opening.name : 'Opening Explorer'}</strong>
+                </div>
+                {explorerData && !explorerStale && <span className="explorer-sample">{formatGameCount(explorerData.white + explorerData.draws + explorerData.black)} games</span>}
+              </div>
+              {explorerLoading && <p className="muted explorer-message">Loading position statistics…</p>}
+              {explorerError && <p className="explorer-error">{explorerError}</p>}
+              {explorerData && !explorerStale && (() => {
+                const total = outcomePercentages(explorerData.white, explorerData.draws, explorerData.black)
+                const whiteToMove = game.turn() === 'w'
+                const currentWins = whiteToMove ? total.white : total.black
+                const currentLosses = whiteToMove ? total.black : total.white
+                return (
+                  <>
+                    <div className="explorer-results">
+                      <span>W {currentWins.toFixed(0)}%</span>
+                      <span>D {total.draws.toFixed(0)}%</span>
+                      <span>L {currentLosses.toFixed(0)}%</span>
+                    </div>
+                    <div className="explorer-bar">
+                      <i style={{ width: total.white + '%' }} />
+                      <i style={{ width: total.draws + '%' }} />
+                      <i style={{ width: total.black + '%' }} />
+                    </div>
+                    {explorerData.moves.length > 0 ? (
+                      <div className="explorer-moves">
+                        {explorerData.moves.slice(0, 8).map((move) => {
+                          const stats = outcomePercentages(move.white, move.draws, move.black)
+                          const wins = whiteToMove ? stats.white : stats.black
+                          const losses = whiteToMove ? stats.black : stats.white
+                          return (
+                            <div className="explorer-move" key={move.uci}>
+                              <strong>{move.san}</strong>
+                              <span>W {wins.toFixed(0)} · D {stats.draws.toFixed(0)} · L {losses.toFixed(0)}</span>
+                              <small>{formatGameCount(stats.total)} games</small>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : <p className="muted explorer-message">No recorded games for this position.</p>}
+                  </>
+                )
+              })()}
+              {explorerData && explorerStale && (
+                <div className="explorer-stale">
+                  <span>Position changed.</span>
+                  <button onClick={loadExplorer}>Update</button>
+                </div>
+              )}
+              {!explorerLoading && !explorerData && !explorerError && (
+                <p className="muted explorer-message">Load game statistics from Lichess. Internet connection required.</p>
+              )}
+            </section>
+          )}
 
           {opening && mode !== 'edit' && (
             <div className="opening-caption">

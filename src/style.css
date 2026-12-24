@@ -109,7 +109,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .cg-wrap coords { font-size: clamp(8px, 1.3vh, 11px); font-weight: 650; }
 .cg-wrap coords.ranks { left: 3px; top: 0; }
 .cg-wrap coords.files { bottom: 0; left: 0; height: 14px; }
-.cg-wrap piece { will-change: transform; }
+.cg-wrap piece { }
 .cg-wrap cg-board square.last-move { background-color: #b9c16d88; }
 .cg-wrap cg-board square.selected { background-color: #c6d47b99; }
 .cg-wrap cg-board square.move-dest {
@@ -554,5 +554,30 @@ select, input, textarea {
   .top-actions button {
     min-width: 28px;
     padding-inline: 6px;
+  }
+}
+
+
+@media (orientation: landscape) and (hover: none) and (pointer: coarse) {
+  .topbar {
+    height: 39px;
+    gap: 12px;
+    padding-inline: 10px;
+  }
+  .brand { font-size: 18px; }
+  .mode-tabs button, .top-actions button {
+    height: 28px;
+    padding-inline: 8px;
+    font-size: 10px;
+  }
+  .workspace.panel-hidden {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .workspace.panel-hidden .board-frame {
+    width: min(calc(100dvh - 50px), calc(100vw - 28px));
+  }
+  .workspace.panel-hidden .eval-track {
+    height: min(calc(100dvh - 50px), calc(100vw - 28px));
   }
 }

@@ -27,6 +27,7 @@ export class ChessEngine {
   private searching = false
   private stopping = false
   private pendingSearch: SearchRequest | null = null
+  private notifyTimer: ReturnType<typeof setTimeout> | null = null
 
   start() {
     if (this.worker) return
@@ -34,6 +35,24 @@ export class ChessEngine {
     this.worker.onmessage = (event: MessageEvent<string>) => this.handleMessage(String(event.data))
     this.worker.onerror = () => this.errorListeners.forEach((listener) => listener())
     this.worker.postMessage('uci')
+  }
+
+  private emitLines() {
+    if (this.notifyTimer !== null) return
+    this.notifyTimer = setTimeout(() => {
+      this.notifyTimer = null
+      const snapshot = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
+      this.lineListeners.forEach((listener) => listener(snapshot))
+    }, 90)
+  }
+
+  private flushLines() {
+    if (this.notifyTimer !== null) {
+      clearTimeout(this.notifyTimer)
+      this.notifyTimer = null
+    }
+    const snapshot = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
+    this.lineListeners.forEach((listener) => listener(snapshot))
   }
 
   private handleMessage(line: string) {
@@ -74,9 +93,7 @@ export class ChessEngine {
           time,
           wdl,
         })
-        this.lineListeners.forEach((listener) => {
-          listener(Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv))
-        })
+        this.emitLines()
       }
       return
     }
@@ -91,6 +108,7 @@ export class ChessEngine {
         return
       }
       this.searching = false
+      this.flushLines()
       const lines = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
       this.bestMoveListeners.forEach((listener) => listener(move, lines))
     }
@@ -157,6 +175,10 @@ export class ChessEngine {
   }
 
   dispose() {
+    if (this.notifyTimer !== null) {
+      clearTimeout(this.notifyTimer)
+      this.notifyTimer = null
+    }
     this.worker?.postMessage('quit')
     this.worker?.terminate()
     this.worker = null

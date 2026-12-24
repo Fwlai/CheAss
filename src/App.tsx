@@ -166,6 +166,13 @@ export default function App() {
   cursorRef.current = cursor
   modeRef.current = mode
   flippedRef.current = flipped
+
+  useEffect(() => {
+    const phoneLandscape = window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)')
+    const syncPanel = () => setPanelOpen(modeRef.current === 'board' ? !phoneLandscape.matches : true)
+    phoneLandscape.addEventListener('change', syncPanel)
+    return () => phoneLandscape.removeEventListener('change', syncPanel)
+  }, [])
   editorFenRef.current = editorFen
   fenRef.current = mode === 'edit' ? editorFen : game.fen()
   depthRef.current = depth

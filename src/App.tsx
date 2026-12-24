@@ -354,7 +354,9 @@ export default function App() {
       if (!engine) return
       if (document.visibilityState === 'hidden') {
         engine.stop()
-        setEngineStatus('Paused')
+        setEngineStatus(reviewSessionRef.current?.active ? 'Review paused' : 'Paused')
+      } else if (reviewSessionRef.current?.active) {
+        advanceReview()
       } else if (modeRef.current !== 'edit') {
         setEngineStatus('Analyzing')
         engine.analyze(fenRef.current, depthRef.current, multiPvRef.current)
@@ -476,7 +478,16 @@ export default function App() {
         setEngineStatus('Ready')
       }
     })
-    const offError = engine.onError(() => setEngineStatus('Engine unavailable'))
+    const offError = engine.onError(() => {
+      if (reviewSessionRef.current) {
+        reviewSessionRef.current.active = false
+        reviewSessionRef.current = null
+        setReviewing(false)
+        setReviewProgress(null)
+        setError('The engine stopped during game review. Try again at a lower depth.')
+      }
+      setEngineStatus('Engine unavailable')
+    })
     engine.start()
     return () => {
       offReady()

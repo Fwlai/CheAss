@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
+import { buildGameReview, type GameReview, type MoveGrade } from './lib/review'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
@@ -11,6 +12,8 @@ type PieceColor = 'white' | 'black'
 type PendingPromotion = { from: string; to: string; color: PieceColor }
 type OpeningInfo = { eco: string; name: string }
 type OpeningRow = [string, string, string]
+type ReviewPosition = { fen: string; terminalWdl: [number, number, number] | null }
+type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; index: number; depth: number }
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const GLYPHS: Record<string, string> = {
@@ -81,6 +84,20 @@ function engineArrow(line: EngineLine, brush: 'blue' | 'red') {
   return { orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush }
 }
 
+function terminalWdl(game: Chess): [number, number, number] | null {
+  if (game.isCheckmate()) return [0, 0, 1000]
+  if (game.isDraw()) return [0, 1000, 0]
+  return null
+}
+
+function gradeCode(grade: MoveGrade) {
+  const codes: Record<MoveGrade, string> = {
+    Best: 'B', Excellent: '!', Good: 'G',
+    Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—',
+  }
+  return codes[grade]
+}
+
 function statusFor(game: Chess) {
   if (game.isCheckmate()) return 'Checkmate'
   if (game.isStalemate()) return 'Stalemate'
@@ -106,6 +123,9 @@ export default function App() {
   const [error, setError] = useState('')
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null)
   const [opening, setOpening] = useState<OpeningInfo | null>(null)
+  const [gameReview, setGameReview] = useState<GameReview | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  const [reviewProgress, setReviewProgress] = useState<{ done: number; total: number } | null>(null)
   const [editorFen, setEditorFen] = useState(START_FEN)
   const [editorRole, setEditorRole] = useState<EditorRole>('queen')
   const [editorColor, setEditorColor] = useState<PieceColor>('white')
@@ -127,6 +147,7 @@ export default function App() {
   const multiPvRef = useRef(multiPv)
   const openingsRef = useRef<Map<string, OpeningInfo> | null>(null)
   const openingsPromiseRef = useRef<Promise<Map<string, OpeningInfo>> | null>(null)
+  const reviewSessionRef = useRef<ReviewSession | null>(null)
   const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
 
   gameRef.current = game
@@ -162,6 +183,8 @@ export default function App() {
   }, [])
 
   const makeMove = useCallback((from: string, to: string, promotion?: PieceSymbol) => {
+    cancelReview(false)
+    setGameReview(null)
     const current = gameRef.current
     const piece = current.get(from as Square)
     const isPromotion = piece?.type === 'p' && (to[1] === '8' || to[1] === '1')
@@ -341,6 +364,89 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', resumeOrPause)
   }, [])
 
+  const cancelReview = (resume = true) => {
+    const session = reviewSessionRef.current
+    if (!session) return
+    session.active = false
+    reviewSessionRef.current = null
+    engineRef.current?.stop()
+    setReviewing(false)
+    setReviewProgress(null)
+    if (resume && modeRef.current !== 'edit') {
+      setEngineStatus('Analyzing')
+      engineRef.current?.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+    }
+  }
+
+  const advanceReview = () => {
+    const session = reviewSessionRef.current
+    if (!session?.active) return
+
+    while (session.index < session.positions.length) {
+      const current = session.positions[session.index]
+      if (current.terminalWdl) {
+        session.results[session.index] = {
+          depth: 0, score: 0, mate: null, pv: [], multipv: 1,
+          nodes: 0, nps: 0, time: 0, wdl: current.terminalWdl,
+        }
+        session.index += 1
+        setReviewProgress({ done: session.index, total: session.positions.length })
+        continue
+      }
+      setEngineStatus('Reviewing')
+      engineRef.current?.analyze(current.fen, session.depth, 1)
+      return
+    }
+
+    session.active = false
+    reviewSessionRef.current = null
+    setGameReview(buildGameReview(session.moves, session.results))
+    setReviewProgress(null)
+    setReviewing(false)
+    setEngineStatus('Ready')
+    if (modeRef.current !== 'edit') {
+      engineRef.current?.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+    }
+  }
+
+  const runReview = () => {
+    const moves = movesRef.current.slice()
+    if (!moves.length || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
+
+    try {
+      const position = new Chess(rootFenRef.current)
+      const positions: ReviewPosition[] = []
+      const pushPosition = () => positions.push({
+        fen: position.fen(),
+        terminalWdl: terminalWdl(position),
+      })
+      pushPosition()
+      for (const move of moves) {
+        position.move({ from: move.from, to: move.to, promotion: move.promotion })
+        pushPosition()
+      }
+
+      reviewSessionRef.current = {
+        active: true,
+        positions,
+        results: Array(positions.length).fill(null),
+        moves,
+        index: 0,
+        depth,
+      }
+      setGameReview(null)
+      setReviewing(true)
+      setReviewProgress({ done: 0, total: positions.length })
+      setEngineLines([])
+      groundRef.current?.setAutoShapes([])
+      setError('')
+      engineRef.current?.stop()
+      advanceReview()
+    } catch {
+      setError('This PGN could not be replayed from its starting position.')
+    }
+  }
+
   useEffect(() => {
     const engine = new ChessEngine()
     engineRef.current = engine
@@ -351,6 +457,7 @@ export default function App() {
       }
     })
     const offLines = engine.onLines((lines) => {
+      if (reviewSessionRef.current?.active) return
       setEngineLines(lines)
       const shapes = lines
         .filter((line) => line.multipv < 3)
@@ -358,7 +465,17 @@ export default function App() {
         .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
       groundRef.current?.setAutoShapes(shapes as never)
     })
-    const offBest = engine.onBestMove(() => setEngineStatus('Ready'))
+    const offBest = engine.onBestMove((_move, lines) => {
+      const session = reviewSessionRef.current
+      if (session?.active) {
+        session.results[session.index] = lines.find((line) => line.multipv === 1) ?? null
+        session.index += 1
+        setReviewProgress({ done: session.index, total: session.positions.length })
+        advanceReview()
+      } else {
+        setEngineStatus('Ready')
+      }
+    })
     const offError = engine.onError(() => setEngineStatus('Engine unavailable'))
     engine.start()
     return () => {
@@ -401,6 +518,8 @@ export default function App() {
   }
 
   const resetGame = () => {
+    cancelReview(false)
+    setGameReview(null)
     const next = new Chess()
     rootFenRef.current = START_FEN
     movesRef.current = []
@@ -415,6 +534,7 @@ export default function App() {
   }
 
   const beginEdit = () => {
+    cancelReview(false)
     const fen = game.fen()
     editorFenRef.current = fen
     setEditorFen(fen)
@@ -457,6 +577,8 @@ export default function App() {
 
   const applyEditorPosition = () => {
     try {
+      cancelReview(false)
+      setGameReview(null)
       const next = new Chess(editorFen)
       rootFenRef.current = editorFen
       movesRef.current = []
@@ -497,6 +619,8 @@ export default function App() {
 
   const importPgn = () => {
     try {
+      cancelReview(false)
+      setGameReview(null)
       const loaded = new Chess()
       loaded.loadPgn(pgnText, { strict: false })
       const headers = loaded.getHeaders()
@@ -711,19 +835,39 @@ export default function App() {
                 </label>
                 <button className="primary" onClick={importPgn}>Load game</button>
               </div>
+              <div className="review-action-row">
+                <button className="review-action" onClick={reviewing ? () => cancelReview(true) : runReview}
+                  disabled={!reviewing && (moveHistory.length === 0 || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable')}>
+                  {reviewing ? 'Cancel review' : gameReview ? 'Review again' : 'Review game'}
+                </button>
+                {reviewProgress && <span>{reviewProgress.done}/{reviewProgress.total} positions</span>}
+              </div>
+              {gameReview && (
+                <div className="review-summary">
+                  <div><span>White</span><strong>{gameReview.whiteAccuracy === null ? '—' : gameReview.whiteAccuracy + '%'}</strong></div>
+                  <div><span>Black</span><strong>{gameReview.blackAccuracy === null ? '—' : gameReview.blackAccuracy + '%'}</strong></div>
+                  <small>EP-based estimate · {gameReview.analyzedMoves}/{gameReview.moves.length} moves rated · not Chess.com CAPS2</small>
+                </div>
+              )}
               <div className="review-controls">
-                <button onClick={() => gotoPly(0)} disabled={cursor === 0}>⇤</button>
-                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0}>‹</button>
+                <button onClick={() => gotoPly(0)} disabled={reviewing || cursor === 0}>⇤</button>
+                <button onClick={() => gotoPly(cursor - 1)} disabled={reviewing || cursor === 0}>‹</button>
                 <span>{cursor} / {moveHistory.length}</span>
-                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length}>›</button>
-                <button onClick={() => gotoPly(moveHistory.length)} disabled={cursor >= moveHistory.length}>⇥</button>
+                <button onClick={() => gotoPly(cursor + 1)} disabled={reviewing || cursor >= moveHistory.length}>›</button>
+                <button onClick={() => gotoPly(moveHistory.length)} disabled={reviewing || cursor >= moveHistory.length}>⇥</button>
               </div>
               <div className="move-list">
                 {movePairs.map((pair) => (
                   <div className="move-row" key={pair.number}>
                     <span className="move-number">{pair.number}.</span>
-                    <button className={cursor === pair.whitePly ? 'current' : ''} onClick={() => gotoPly(pair.whitePly)}>{pair.white?.san ?? ''}</button>
-                    <button className={cursor === pair.blackPly ? 'current' : ''} onClick={() => gotoPly(pair.blackPly)}>{pair.black?.san ?? ''}</button>
+                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
+                      {pair.white?.san ?? ''}
+                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                    </button>
+                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
+                      {pair.black?.san ?? ''}
+                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                    </button>
                   </div>
                 ))}
                 {!movePairs.length && <p className="muted empty-state">Load a PGN to review every move.</p>}
@@ -766,8 +910,14 @@ export default function App() {
                 {movePairs.map((pair) => (
                   <div className="move-row" key={pair.number}>
                     <span className="move-number">{pair.number}.</span>
-                    <button className={cursor === pair.whitePly ? 'current' : ''} onClick={() => gotoPly(pair.whitePly)}>{pair.white?.san ?? ''}</button>
-                    <button className={cursor === pair.blackPly ? 'current' : ''} onClick={() => gotoPly(pair.blackPly)}>{pair.black?.san ?? ''}</button>
+                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
+                      {pair.white?.san ?? ''}
+                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                    </button>
+                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
+                      {pair.black?.san ?? ''}
+                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                    </button>
                   </div>
                 ))}
                 {!movePairs.length && <p className="muted empty-state">Make a move to begin.</p>}

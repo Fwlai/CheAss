@@ -12,16 +12,21 @@ export type EngineLine = {
 
 type LineListener = (lines: EngineLine[]) => void
 type VoidListener = () => void
+type BestMoveListener = (move: string, lines: EngineLine[]) => void
+type SearchRequest = { fen: string; depth: number; multiPv: number }
 
 export class ChessEngine {
   private worker: Worker | null = null
   private lineListeners = new Set<LineListener>()
   private readyListeners = new Set<VoidListener>()
-  private bestMoveListeners = new Set<(move: string) => void>()
+  private bestMoveListeners = new Set<BestMoveListener>()
   private errorListeners = new Set<VoidListener>()
   private lines = new Map<number, EngineLine>()
   private ready = false
   private multiPv = 2
+  private searching = false
+  private stopping = false
+  private pendingSearch: SearchRequest | null = null
 
   start() {
     if (this.worker) return
@@ -76,8 +81,18 @@ export class ChessEngine {
       return
     }
     if (line.startsWith('bestmove ')) {
-      const move = line.split(/\s+/)[1]
-      if (move && move !== '(none)') this.bestMoveListeners.forEach((listener) => listener(move))
+      const move = line.split(/\s+/)[1] ?? '(none)'
+      if (this.stopping) {
+        this.searching = false
+        this.stopping = false
+        const next = this.pendingSearch
+        this.pendingSearch = null
+        if (next) this.beginSearch(next)
+        return
+      }
+      this.searching = false
+      const lines = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
+      this.bestMoveListeners.forEach((listener) => listener(move, lines))
     }
   }
 
@@ -92,7 +107,7 @@ export class ChessEngine {
     return () => this.readyListeners.delete(listener)
   }
 
-  onBestMove(listener: (move: string) => void) {
+  onBestMove(listener: BestMoveListener) {
     this.bestMoveListeners.add(listener)
     return () => this.bestMoveListeners.delete(listener)
   }
@@ -102,21 +117,43 @@ export class ChessEngine {
     return () => this.errorListeners.delete(listener)
   }
 
-  analyze(fen: string, depth = 14, multiPv = 2) {
+  private beginSearch(request: SearchRequest) {
     if (!this.worker || !this.ready) return
-    this.worker.postMessage('stop')
-    if (this.multiPv !== multiPv) {
-      this.multiPv = multiPv
-      this.worker.postMessage('setoption name MultiPV value ' + multiPv)
+    if (this.multiPv !== request.multiPv) {
+      this.multiPv = request.multiPv
+      this.worker.postMessage('setoption name MultiPV value ' + request.multiPv)
     }
     this.lines.clear()
     this.lineListeners.forEach((listener) => listener([]))
-    this.worker.postMessage('position fen ' + fen)
-    this.worker.postMessage('go depth ' + depth)
+    this.worker.postMessage('position fen ' + request.fen)
+    this.worker.postMessage('go depth ' + request.depth)
+    this.searching = true
+  }
+
+  analyze(fen: string, depth = 14, multiPv = 2) {
+    if (!this.worker || !this.ready) return
+    const request = { fen, depth, multiPv }
+    if (this.searching) {
+      this.pendingSearch = request
+      if (!this.stopping) {
+        this.stopping = true
+        this.worker.postMessage('stop')
+      }
+      return
+    }
+    if (this.stopping) {
+      this.pendingSearch = request
+      return
+    }
+    this.beginSearch(request)
   }
 
   stop() {
-    this.worker?.postMessage('stop')
+    this.pendingSearch = null
+    if (this.worker && this.searching && !this.stopping) {
+      this.stopping = true
+      this.worker.postMessage('stop')
+    }
   }
 
   dispose() {
@@ -124,6 +161,9 @@ export class ChessEngine {
     this.worker?.terminate()
     this.worker = null
     this.ready = false
+    this.searching = false
+    this.stopping = false
+    this.pendingSearch = null
     this.lines.clear()
   }
 }

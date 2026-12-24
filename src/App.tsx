@@ -843,7 +843,7 @@ export default function App() {
         <div className="top-actions">
           <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
           <button title="Copy FEN" onClick={copyFen}>FEN</button>
-          <button title="Copy PGN" onClick={copyPgn}>PGN</button>
+          <button title="Copy PGN" onClick={() => copyPgn()}>PGN</button>
         </div>
       </header>
 

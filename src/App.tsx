@@ -111,7 +111,7 @@ function statusFor(game: Chess) {
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('board')
-  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(max-width: 740px) and (orientation: landscape)').matches)
+  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   const [game, setGame] = useState(() => new Chess())
   const [rootFen, setRootFen] = useState(START_FEN)
   const [moveHistory, setMoveHistory] = useState<Move[]>([])
@@ -815,7 +815,7 @@ export default function App() {
       setMode(next)
       setError('')
     }
-    setPanelOpen(next !== 'board' || !window.matchMedia('(max-width: 740px) and (orientation: landscape)').matches)
+    setPanelOpen(next !== 'board' || !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   }
 
   const movePairs = useMemo(() => {

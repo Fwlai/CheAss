@@ -1,16 +1,13 @@
-import { mkdir, copyFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 
-const source = 'node_modules/stockfish/bin'
+const base = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/'
 const target = 'public/engine'
 const files = ['stockfish-19-lite-single.js', 'stockfish-19-lite-single.wasm']
 
-if (!existsSync(source)) {
-  throw new Error('Stockfish package not found. Run npm install first.')
-}
-
 await mkdir(target, { recursive: true })
 for (const file of files) {
-  await copyFile(`${source}/${file}`, `${target}/${file}`)
+  const response = await fetch(base + file)
+  if (!response.ok) throw new Error(`Could not download Stockfish asset: ${file} (${response.status})`)
+  await writeFile(`${target}/${file}`, Buffer.from(await response.arrayBuffer()))
 }
-console.log('Stockfish lite single-thread engine ready.')
+console.log('Stockfish lite single-thread engine downloaded.')

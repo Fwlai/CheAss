@@ -567,8 +567,9 @@ export default function App() {
       }
       setEngineStatus('Engine unavailable')
     })
-    engine.start()
+    const startTimer = window.setTimeout(() => engine.start(), 180)
     return () => {
+      window.clearTimeout(startTimer)
       offReady()
       offLines()
       offBest()

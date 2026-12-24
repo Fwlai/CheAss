@@ -19,9 +19,6 @@ const ROLES: EditorRole[] = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'
 const ROLE_LETTERS: Record<EditorRole, string> = {
   king: 'K', queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P',
 }
-const TO_ROLE: Record<PieceSymbol, EditorRole> = {
-  k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn',
-}
 
 function replay(rootFen: string, moves: Move[], ply: number) {
   const next = new Chess(rootFen)
@@ -214,7 +211,7 @@ export default function App() {
         showDests: true,
         free: false,
         events: {
-          after: (from, to) => onGroundMoveRef.current(from, to),
+          after: (from: string, to: string) => onGroundMoveRef.current(from, to),
         },
       },
       selectable: { enabled: true },
@@ -455,7 +452,7 @@ export default function App() {
   const copyPgn = async () => {
     try {
       const output = replay(rootFen, moveHistory, cursor)
-      if (rootFen !== START_FEN) output.setHeader('SetUp', '1', 'FEN', rootFen)
+      if (rootFen !== START_FEN) { output.setHeader('SetUp', '1'); output.setHeader('FEN', rootFen) }
       await navigator.clipboard.writeText(output.pgn())
       setError('')
     } catch {

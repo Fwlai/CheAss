@@ -166,7 +166,9 @@ export default function App() {
   }
 
   const undo = () => {
-    const next = new Chess(game.fen())
+    if (!game.history().length) return
+    const next = new Chess()
+    next.loadPgn(game.pgn())
     next.undo()
     updateGame(next)
   }
@@ -208,7 +210,14 @@ export default function App() {
         <div className="brand">cheass<span>.</span></div>
         <nav className="mode-tabs">
           {(['board', 'edit', 'pgn'] as Mode[]).map((item) => (
-            <button key={item} className={mode === item ? 'active' : ''} onClick={() => setMode(item)}>
+            <button key={item} className={mode === item ? 'active' : ''} onClick={() => {
+              if (item === 'edit') {
+                setEditBoard(fenToBoard(game.fen()))
+                setEditFen(game.fen())
+                setEditTurn(game.turn())
+              }
+              setMode(item)
+            }}>
               {item === 'board' ? 'Board' : item === 'edit' ? 'Edit' : 'PGN'}
             </button>
           ))}

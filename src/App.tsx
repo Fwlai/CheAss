@@ -7,6 +7,7 @@ import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePer
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -109,7 +110,24 @@ function statusFor(game: Chess) {
   return game.turn() === 'w' ? 'White to move' : 'Black to move'
 }
 
+
+function NavIcon({ name }: { name: string }) {
+  const common = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
+  if (name === 'home') return <svg {...common}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>
+  if (name === 'analysis') return <svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
+  if (name === 'games') return <svg {...common}><path d="M4 5h16M4 12h16M4 19h16M7 3 4 5l3 2M17 10l3 2-3 2" /></svg>
+  if (name === 'bots') return <svg {...common}><rect x="4" y="7" width="16" height="14" rx="3" /><path d="M12 3v4M9 13h.01M15 13h.01M9 17h6M2 12h2M20 12h2" /></svg>
+  return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
+}
+
 export default function App() {
+  const [page, setPageState] = useState<AppPage>('welcome')
+  const setPage = (nextPage: AppPage) => {
+    if (nextPage === page) return
+    window.history.pushState({ cheassPage: nextPage }, '', window.location.href)
+    setPageState(nextPage)
+  }
+  const [authNotice, setAuthNotice] = useState(false)
   const [mode, setMode] = useState<Mode>('board')
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   const [game, setGame] = useState(() => new Chess())
@@ -118,7 +136,7 @@ export default function App() {
   const [cursor, setCursor] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [depth, setDepth] = useState(14)
-  const [multiPv, setMultiPv] = useState(2)
+  const [multiPv, setMultiPv] = useState(1)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
   const [pgnText, setPgnText] = useState('')
@@ -159,6 +177,57 @@ export default function App() {
   const reviewSessionRef = useRef<ReviewSession | null>(null)
   const explorerAbortRef = useRef<AbortController | null>(null)
   const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const previous = (event.state as { cheassPage?: AppPage } | null)?.cheassPage
+      setPageState(previous ?? 'home')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    const telegram = (window as Window & {
+      Telegram?: { WebApp?: {
+        ready?: () => void
+        expand?: () => void
+        disableVerticalSwipes?: () => void
+        viewportHeight?: number
+        viewportStableHeight?: number
+        onEvent?: (event: string, callback: () => void) => void
+        offEvent?: (event: string, callback: () => void) => void
+        BackButton?: {
+          show: () => void
+          hide: () => void
+          onClick: (callback: () => void) => void
+          offClick: (callback: () => void) => void
+        }
+      } }
+    }).Telegram?.WebApp
+    if (!telegram) return
+    telegram.ready?.()
+    telegram.expand?.()
+    telegram.disableVerticalSwipes?.()
+    const backButton = telegram.BackButton
+    const syncViewport = () => {
+      const height = telegram.viewportStableHeight ?? telegram.viewportHeight ?? window.innerHeight
+      document.documentElement.style.setProperty('--tg-viewport-height', height + 'px')
+    }
+    syncViewport()
+    telegram.onEvent?.('viewportChanged', syncViewport)
+    const handleTelegramBack = () => {
+      if (window.history.state?.cheassPage) window.history.back()
+      else setPageState('home')
+    }
+    if (page === 'home' || page === 'welcome') backButton?.hide()
+    else backButton?.show()
+    backButton?.onClick(handleTelegramBack)
+    return () => {
+      backButton?.offClick(handleTelegramBack)
+      telegram.offEvent?.('viewportChanged', syncViewport)
+    }
+  }, [page])
 
   gameRef.current = game
   rootFenRef.current = rootFen
@@ -249,6 +318,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (page !== 'analysis') return
     const element = boardRef.current
     if (!element) return
 
@@ -277,7 +347,7 @@ export default function App() {
       api.destroy()
       groundRef.current = null
     }
-  }, [])
+  }, [page])
 
   useEffect(() => {
     const api = groundRef.current
@@ -422,17 +492,6 @@ export default function App() {
     }
   }
 
-  const toggleExplorer = () => {
-    if (explorerOpen) {
-      explorerAbortRef.current?.abort()
-      explorerAbortRef.current = null
-      setExplorerLoading(false)
-      setExplorerOpen(false)
-    } else {
-      loadExplorer()
-    }
-  }
-
   const cancelReview = (resume = true) => {
     const session = reviewSessionRef.current
     if (!session) return
@@ -536,6 +595,7 @@ export default function App() {
   useEffect(() => () => explorerAbortRef.current?.abort(), [])
 
   useEffect(() => {
+    if (page !== 'analysis') return
     const engine = new ChessEngine()
     engineRef.current = engine
     const offReady = engine.onReady(() => {
@@ -584,7 +644,7 @@ export default function App() {
       engine.dispose()
       engineRef.current = null
     }
-  }, [])
+  }, [page])
 
   useEffect(() => {
     const engine = engineRef.current
@@ -753,16 +813,6 @@ export default function App() {
     setError('')
   }
 
-  const copyFen = async () => {
-    const value = mode === 'edit' ? editorFen : game.fen()
-    try {
-      await navigator.clipboard.writeText(value)
-      setError('')
-    } catch {
-      setError('Clipboard access is unavailable in this browser.')
-    }
-  }
-
   const buildPgn = (annotated: boolean) => {
     const output = new Chess(rootFen)
     for (const [key, value] of Object.entries(pgnHeaders)) {
@@ -849,13 +899,122 @@ export default function App() {
 
   const pvLines = engineLines.slice(0, multiPv)
   const status = statusFor(game)
+  const navItems: { id: AppPage; label: string; icon: string }[] = [
+    { id: 'home', label: 'Home', icon: 'home' },
+    { id: 'analysis', label: 'Analysis', icon: 'analysis' },
+    { id: 'games', label: 'Games', icon: 'games' },
+    { id: 'bots', label: 'Bots', icon: 'bots' },
+    { id: 'more', label: 'More', icon: 'more' },
+  ]
+
+  const openAnalysis = (nextMode: Mode = 'board') => {
+    if (nextMode === 'edit') beginEdit()
+    else setMode(nextMode)
+    setPage('analysis')
+    setPanelOpen(true)
+  }
+
+  if (page === 'welcome') {
+    return (
+      <main className="welcome-screen">
+        <div className="welcome-brand">cheass<span>.</span></div>
+        <div className="welcome-actions">
+          <button className="welcome-primary" onClick={() => { setAuthNotice(false); setPage('signin') }}>Sign in</button>
+          <button className="welcome-secondary" onClick={() => setPage('home')}>Continue as guest</button>
+        </div>
+      </main>
+    )
+  }
+
+  if (page === 'signin') {
+    return (
+      <main className="welcome-screen">
+        <button className="back-button" onClick={() => setPage('welcome')} aria-label="Back">‹</button>
+        <div className="signin-card">
+          <div className="welcome-brand">cheass<span>.</span></div>
+          <h1>Sign in</h1>
+          <label>Email<input type="email" autoComplete="email" placeholder="name@example.com" /></label>
+          <label>Password<input type="password" autoComplete="current-password" placeholder="••••••••" /></label>
+          <button className="welcome-primary" onClick={() => setAuthNotice(true)}>Sign in</button>
+          {authNotice && <p className="auth-notice">Supabase Auth is not connected yet.</p>}
+          <button className="welcome-secondary" onClick={() => setPage('home')}>Continue as guest</button>
+        </div>
+      </main>
+    )
+  }
+
+  if (page !== 'analysis') {
+    return (
+      <main className="app-shell app-pages">
+        <header className="topbar app-topbar">
+          <button className="brand" onClick={() => setPage('home')}>cheass<span>.</span></button>
+
+        </header>
+        <div className="app-layout">
+          <section key={page} className="page-content page-enter">
+            {page === 'home' && (
+              <>
+                <div className="page-heading"><h1>Home</h1></div>
+                <div className="home-grid">
+                  <button className="home-tile tile-featured" onClick={() => openAnalysis()}><span className="tile-art"><NavIcon name="analysis" /></span><span className="tile-copy"><strong>Analysis</strong><small>Open the board</small></span></button>
+                  <button className="home-tile" onClick={() => setPage('bots')}><span className="tile-art"><NavIcon name="bots" /></span><span className="tile-copy"><strong>Bots</strong><small>Play a game</small></span></button>
+                  <button className="home-tile" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span className="tile-art"><span className="tile-letter">PGN</span></span><span className="tile-copy"><strong>Import game</strong><small>Review a PGN</small></span></button>
+                  <button className="home-tile" onClick={() => openAnalysis('edit')}><span className="tile-art"><span className="tile-letter">＋</span></span><span className="tile-copy"><strong>Board editor</strong><small>Set up a position</small></span></button>
+                </div>
+              </>
+            )}
+            {page === 'games' && (
+              <>
+                <div className="page-heading"><h1>Games</h1><button className="icon-button" aria-label="Import PGN" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>＋</button></div>
+                <div className="empty-page"><span className="empty-page-icon">▤</span><h2>Saved games</h2><button className="welcome-secondary" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>Import PGN</button></div>
+              </>
+            )}
+            {page === 'bots' && (
+              <>
+                <div className="page-heading"><h1>Bots</h1></div>
+                <div className="empty-page"><span className="empty-page-icon">◈</span><h2>Bots</h2></div>
+              </>
+            )}
+            {page === 'more' && (
+              <>
+                <div className="page-heading"><h1>More</h1></div>
+                <div className="more-list">
+                  <button onClick={() => setPage('settings')}><span>Settings</span><span>›</span></button>
+                  <button onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span>Import PGN</span><span>›</span></button>
+                  <button onClick={() => openAnalysis('edit')}><span>Board editor</span><span>›</span></button>
+                </div>
+              </>
+            )}
+            {page === 'settings' && (
+              <>
+                <div className="page-heading"><h1>Settings</h1></div>
+                <div className="settings-list">
+                  <div><span>Appearance</span></div>
+                  <div><span>Board</span></div>
+                  <div><span>Engine</span></div>
+                  <div><span>Account</span></div>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button key={item.id} className={(page === item.id || (page === 'settings' && item.id === 'more')) ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id || (page === 'settings' && item.id === 'more') ? 'page' : undefined}>
+              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
+              <span className="bottom-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
+      </main>
+    )
+  }
 
   return (
-    <main className="app-shell">
+    <main className="app-shell analysis-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => handleMode('board')} aria-label="cheass home">
-          cheass<span>.</span>
-        </button>
+        <button className="brand back-brand" onClick={() => setPage('home')} aria-label="Back to home">‹</button>
+        <span className="analysis-page-title">Analysis</span>
         <nav className="mode-tabs" aria-label="Workspace">
           {(['board', 'edit', 'pgn'] as Mode[]).map((item) => (
             <button
@@ -869,12 +1028,11 @@ export default function App() {
         </nav>
         <div className="top-actions">
           <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
-          <button title="Copy FEN" onClick={copyFen}>FEN</button>
-          <button title="Copy PGN" onClick={() => copyPgn()}>PGN</button>
-          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide tools' : 'Show tools'} aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>{panelOpen ? 'Hide' : 'Tools'}</button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>▤</button>
         </div>
       </header>
 
+      <div className="analysis-layout">
       <section className={panelOpen ? "workspace" : "workspace panel-hidden"}>
         <div className="board-zone">
           <div className="eval-track" aria-label={'Evaluation ' + scoreText}>
@@ -917,7 +1075,6 @@ export default function App() {
               <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
             </div>
             <div className="panel-heading-actions">
-              {mode !== 'edit' && <button className={'panel-action' + (explorerOpen ? ' active' : '')} onClick={toggleExplorer}>Explorer</button>}
               <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
             </div>
           </div>
@@ -1161,7 +1318,15 @@ export default function App() {
           </footer>
         </aside>
       </section>
-      <div className="portrait-note">For the full board, rotate your phone to landscape.</div>
+      </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
+              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
+              <span className="bottom-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
     </main>
   )
 }

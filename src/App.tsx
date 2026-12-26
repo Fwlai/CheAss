@@ -111,7 +111,12 @@ function statusFor(game: Chess) {
 }
 
 export default function App() {
-  const [page, setPage] = useState<AppPage>('welcome')
+  const [page, setPageState] = useState<AppPage>('welcome')
+  const setPage = (nextPage: AppPage) => {
+    if (nextPage === page) return
+    window.history.pushState({ cheassPage: nextPage }, '', window.location.href)
+    setPageState(nextPage)
+  }
   const [authNotice, setAuthNotice] = useState(false)
   const [mode, setMode] = useState<Mode>('board')
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
@@ -121,7 +126,7 @@ export default function App() {
   const [cursor, setCursor] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [depth, setDepth] = useState(14)
-  const [multiPv, setMultiPv] = useState(2)
+  const [multiPv, setMultiPv] = useState(1)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
   const [pgnText, setPgnText] = useState('')
@@ -162,6 +167,44 @@ export default function App() {
   const reviewSessionRef = useRef<ReviewSession | null>(null)
   const explorerAbortRef = useRef<AbortController | null>(null)
   const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const previous = (event.state as { cheassPage?: AppPage } | null)?.cheassPage
+      setPageState(previous ?? 'home')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    const telegram = (window as Window & {
+      Telegram?: { WebApp?: {
+        ready?: () => void
+        expand?: () => void
+        disableVerticalSwipes?: () => void
+        BackButton?: {
+          show: () => void
+          hide: () => void
+          onClick: (callback: () => void) => void
+          offClick: (callback: () => void) => void
+        }
+      } }
+    }).Telegram?.WebApp
+    if (!telegram) return
+    telegram.ready?.()
+    telegram.expand?.()
+    telegram.disableVerticalSwipes?.()
+    const backButton = telegram.BackButton
+    const handleTelegramBack = () => {
+      if (page === 'signin') setPageState('welcome')
+      else setPageState('home')
+    }
+    if (page === 'home' || page === 'welcome') backButton?.hide()
+    else backButton?.show()
+    backButton?.onClick(handleTelegramBack)
+    return () => backButton?.offClick(handleTelegramBack)
+  }, [page])
 
   gameRef.current = game
   rootFenRef.current = rootFen
@@ -909,13 +952,6 @@ export default function App() {
           </div>
         </header>
         <div className="app-layout">
-          <aside className="app-nav" aria-label="Main navigation">
-            {navItems.map((item) => (
-              <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-label={item.label} title={item.label}>
-                <span className="nav-icon">{item.icon}</span><span className="nav-label">{item.label}</span>
-              </button>
-            ))}
-          </aside>
           <section key={page} className="page-content page-enter">
             {page === 'home' && (
               <>
@@ -954,13 +990,6 @@ export default function App() {
               </>
             )}
           </section>
-          <nav className="mobile-nav" aria-label="Main navigation">
-            {navItems.map((item) => (
-              <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)}>
-                <span className="nav-icon">{item.icon}</span><span>{item.label}</span>
-              </button>
-            ))}
-          </nav>
         </div>
       </main>
     )
@@ -991,13 +1020,6 @@ export default function App() {
       </header>
 
       <div className="analysis-layout">
-        <aside className="app-nav analysis-nav" aria-label="Main navigation">
-          {navItems.map((item) => (
-            <button key={item.id} className={item.id === 'analysis' ? 'selected' : ''} onClick={() => item.id === 'analysis' ? undefined : setPage(item.id)} aria-label={item.label} title={item.label}>
-              <span className="nav-icon">{item.icon}</span><span className="nav-label">{item.label}</span>
-            </button>
-          ))}
-        </aside>
       <section className={panelOpen ? "workspace" : "workspace panel-hidden"}>
         <div className="board-zone">
           <div className="eval-track" aria-label={'Evaluation ' + scoreText}>
@@ -1031,11 +1053,6 @@ export default function App() {
               </div>
             )}
           </div>
-          <div className="board-quick-controls" aria-label="Move controls">
-            <button title="Undo" aria-label="Undo" disabled={cursor === 0} onClick={() => gotoPly(cursor - 1)}>↶</button>
-            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length} onClick={() => gotoPly(cursor + 1)}>↷</button>
-            <button title="New game" aria-label="New game" onClick={resetGame}>＋</button>
-          </div>
         </div>
 
         <aside className="side-panel">
@@ -1045,7 +1062,6 @@ export default function App() {
               <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
             </div>
             <div className="panel-heading-actions">
-              {mode !== 'edit' && <button className={'panel-action' + (explorerOpen ? ' active' : '')} onClick={toggleExplorer}>Explorer</button>}
               <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
             </div>
           </div>
@@ -1289,13 +1305,6 @@ export default function App() {
           </footer>
         </aside>
       </section>
-      <nav className="mobile-nav analysis-mobile-nav" aria-label="Main navigation">
-        {navItems.map((item) => (
-          <button key={item.id} className={item.id === 'analysis' ? 'selected' : ''} onClick={() => item.id === 'analysis' ? undefined : setPage(item.id)}>
-            <span className="nav-icon">{item.icon}</span><span>{item.label}</span>
-          </button>
-        ))}
-      </nav>
       <div className="portrait-note">For the full board, rotate your phone to landscape.</div>
       </div>
     </main>

@@ -193,6 +193,10 @@ export default function App() {
         ready?: () => void
         expand?: () => void
         disableVerticalSwipes?: () => void
+        viewportHeight?: number
+        viewportStableHeight?: number
+        onEvent?: (event: string, callback: () => void) => void
+        offEvent?: (event: string, callback: () => void) => void
         BackButton?: {
           show: () => void
           hide: () => void
@@ -206,14 +210,23 @@ export default function App() {
     telegram.expand?.()
     telegram.disableVerticalSwipes?.()
     const backButton = telegram.BackButton
+    const syncViewport = () => {
+      const height = telegram.viewportStableHeight ?? telegram.viewportHeight ?? window.innerHeight
+      document.documentElement.style.setProperty('--tg-viewport-height', height + 'px')
+    }
+    syncViewport()
+    telegram.onEvent?.('viewportChanged', syncViewport)
     const handleTelegramBack = () => {
-      if (page === 'signin') setPageState('welcome')
+      if (window.history.state?.cheassPage) window.history.back()
       else setPageState('home')
     }
     if (page === 'home' || page === 'welcome') backButton?.hide()
     else backButton?.show()
     backButton?.onClick(handleTelegramBack)
-    return () => backButton?.offClick(handleTelegramBack)
+    return () => {
+      backButton?.offClick(handleTelegramBack)
+      telegram.offEvent?.('viewportChanged', syncViewport)
+    }
   }, [page])
 
   gameRef.current = game

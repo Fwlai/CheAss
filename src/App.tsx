@@ -813,16 +813,6 @@ export default function App() {
     setError('')
   }
 
-  const copyFen = async () => {
-    const value = mode === 'edit' ? editorFen : game.fen()
-    try {
-      await navigator.clipboard.writeText(value)
-      setError('')
-    } catch {
-      setError('Clipboard access is unavailable in this browser.')
-    }
-  }
-
   const buildPgn = (annotated: boolean) => {
     const output = new Chess(rootFen)
     for (const [key, value] of Object.entries(pgnHeaders)) {

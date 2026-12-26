@@ -1034,6 +1034,11 @@ export default function App() {
               </div>
             )}
           </div>
+          <div className="board-quick-controls" aria-label="Move controls">
+            <button title="Undo" aria-label="Undo" disabled={cursor === 0} onClick={() => gotoPly(cursor - 1)}>↶</button>
+            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length} onClick={() => gotoPly(cursor + 1)}>↷</button>
+            <button title="New game" aria-label="New game" onClick={resetGame}>＋</button>
+          </div>
         </div>
 
         <aside className="side-panel">
@@ -1287,6 +1292,13 @@ export default function App() {
           </footer>
         </aside>
       </section>
+      <nav className="mobile-nav analysis-mobile-nav" aria-label="Main navigation">
+        {navItems.map((item) => (
+          <button key={item.id} className={item.id === 'analysis' ? 'selected' : ''} onClick={() => item.id === 'analysis' ? undefined : setPage(item.id)}>
+            <span className="nav-icon">{item.icon}</span><span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
       <div className="portrait-note">For the full board, rotate your phone to landscape.</div>
       </div>
     </main>

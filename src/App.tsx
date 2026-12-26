@@ -958,15 +958,13 @@ export default function App() {
       <main className="app-shell app-pages">
         <header className="topbar app-topbar">
           <button className="brand" onClick={() => setPage('home')}>cheass<span>.</span></button>
-          <div className="top-actions">
-            <button title="Profile" aria-label="Profile" onClick={() => setPage('settings')}>◉</button>
-          </div>
+
         </header>
         <div className="app-layout">
           <section key={page} className="page-content page-enter">
             {page === 'home' && (
               <>
-                <div className="page-heading home-page-heading"><div><span className="home-brand">cheass<span>.</span></span><span className="home-page-subtitle">Chess, without the clutter.</span></div><button className="icon-button more-shortcut" aria-label="More" onClick={() => setPage('more')}>•••</button></div>
+                <div className="page-heading"><h1>Home</h1></div>
                 <div className="home-grid">
                   <button className="home-tile tile-featured" onClick={() => openAnalysis()}><span className="tile-art"><NavIcon name="analysis" /></span><span className="tile-copy"><strong>Analysis</strong><small>Open the board</small></span></button>
                   <button className="home-tile" onClick={() => setPage('bots')}><span className="tile-art"><NavIcon name="bots" /></span><span className="tile-copy"><strong>Bots</strong><small>Play a game</small></span></button>

@@ -1010,7 +1010,7 @@ export default function App() {
         </div>
         <nav className="bottom-nav" aria-label="Main navigation">
           {navItems.map((item) => (
-            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
+            <button key={item.id} className={(page === item.id || (page === 'settings' && item.id === 'more')) ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id || (page === 'settings' && item.id === 'more') ? 'page' : undefined}>
               <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
               <span className="bottom-nav-label">{item.label}</span>
             </button>

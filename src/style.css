@@ -693,3 +693,108 @@ select, input, textarea {
 
 .settings-list>div{min-height:57px;display:flex;align-items:center;padding:0 17px;border-bottom:1px solid #2a3328;background:#171d17;color:#dce5d6;font-size:13px}
 .settings-list>div:last-child{border-bottom:0}
+
+
+/* Flat, centered interface shared by the PWA and Telegram Mini App. */
+.app-shell,
+.app-pages,
+.welcome-screen {
+  background: var(--bg);
+}
+.welcome-screen { animation: none; }
+.signin-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: none;
+  animation: none;
+}
+.home-tile,
+.home-tile.tile-featured {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: none;
+}
+.home-tile:hover { background: var(--panel-soft); border-color: #3a4638; }
+.side-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: none;
+}
+.board-frame {
+  border-radius: 2px;
+  box-shadow: none;
+}
+.app-topbar,
+.topbar { background: #121712; }
+.analysis-layout { padding: 0; }
+.analysis-layout > .workspace {
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 27vw, 300px);
+}
+.analysis-layout .board-zone {
+  padding-bottom: 0;
+  justify-content: center;
+}
+.analysis-layout .board-frame {
+  width: min(calc(100dvh - 70px), calc(100vw - 340px));
+}
+.analysis-layout .eval-track {
+  height: min(calc(100dvh - 70px), calc(100vw - 340px));
+}
+.analysis-controls { display: none; }
+.explorer-panel { display: none; }
+.panel-heading-actions { gap: 0; }
+.board-quick-controls { display: none; }
+.mobile-nav,
+.app-nav,
+.analysis-nav { display: none !important; }
+.page-content { padding-bottom: 24px; }
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-layout > .workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 30vw);
+  }
+  .analysis-layout .board-frame {
+    width: min(calc(100dvh - 56px), calc(100vw - 245px));
+  }
+  .analysis-layout .eval-track {
+    height: min(calc(100dvh - 56px), calc(100vw - 245px));
+  }
+}
+@media (orientation: portrait) {
+  .app-shell { min-height: 100dvh; height: auto; }
+  .app-layout, .analysis-layout { flex-direction: column; }
+  .analysis-layout { overflow: visible; }
+  .analysis-layout > .workspace {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    gap: 14px;
+    padding: 12px;
+  }
+  .analysis-layout .board-zone {
+    width: 100%;
+    min-height: 0;
+    justify-content: center;
+    overflow: visible;
+  }
+  .analysis-layout .board-frame {
+    width: min(88vw, calc(100dvh - 245px));
+  }
+  .analysis-layout .eval-track {
+    height: min(88vw, calc(100dvh - 245px));
+  }
+  .side-panel {
+    width: 100%;
+    min-height: 250px;
+    max-height: none;
+  }
+  .panel-content { overflow: visible; }
+  .portrait-note { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .welcome-screen,
+  .signin-card { animation: none !important; }
+}

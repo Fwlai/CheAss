@@ -469,17 +469,6 @@ export default function App() {
     }
   }
 
-  const toggleExplorer = () => {
-    if (explorerOpen) {
-      explorerAbortRef.current?.abort()
-      explorerAbortRef.current = null
-      setExplorerLoading(false)
-      setExplorerOpen(false)
-    } else {
-      loadExplorer()
-    }
-  }
-
   const cancelReview = (resume = true) => {
     const session = reviewSessionRef.current
     if (!session) return
@@ -904,14 +893,6 @@ export default function App() {
     setPage('analysis')
     setPanelOpen(true)
   }
-
-  const navItems: { id: AppPage; label: string; icon: string }[] = [
-    { id: 'home', label: 'Home', icon: '⌂' },
-    { id: 'analysis', label: 'Analysis', icon: '♟' },
-    { id: 'games', label: 'Games', icon: '▤' },
-    { id: 'bots', label: 'Bots', icon: '◈' },
-    { id: 'settings', label: 'Settings', icon: '⚙' },
-  ]
 
   if (page === 'welcome') {
     return (

@@ -1038,9 +1038,7 @@ export default function App() {
         </nav>
         <div className="top-actions">
           <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
-          <button title="Copy FEN" onClick={copyFen}>FEN</button>
-          <button title="Copy PGN" onClick={() => copyPgn()}>PGN</button>
-          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide tools' : 'Show tools'} aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>{panelOpen ? 'Hide' : 'Tools'}</button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>▤</button>
         </div>
       </header>
 

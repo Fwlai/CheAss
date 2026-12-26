@@ -1082,3 +1082,22 @@ select, input, textarea {
   .bottom-nav button,
   .home-tile { transition: none !important; }
 }
+
+
+.app-shell {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.analysis-shell .topbar .top-actions button {
+  min-width: 34px;
+  width: 36px;
+  padding-inline: 0;
+  border-radius: 7px;
+}
+.analysis-shell .topbar .panel-toggle {
+  font-size: 15px;
+}
+.page-heading h1 {
+  font-size: 22px;
+  letter-spacing: -.5px;
+  font-weight: 650;
+}

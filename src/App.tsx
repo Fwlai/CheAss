@@ -7,7 +7,7 @@ import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePer
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
-type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings'
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -108,6 +108,16 @@ function statusFor(game: Chess) {
   if (game.isDraw()) return 'Draw'
   if (game.isCheck()) return game.turn() === 'w' ? 'White in check' : 'Black in check'
   return game.turn() === 'w' ? 'White to move' : 'Black to move'
+}
+
+
+function NavIcon({ name }: { name: string }) {
+  const common = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
+  if (name === 'home') return <svg {...common}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>
+  if (name === 'analysis') return <svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
+  if (name === 'games') return <svg {...common}><path d="M4 5h16M4 12h16M4 19h16M7 3 4 5l3 2M17 10l3 2-3 2" /></svg>
+  if (name === 'bots') return <svg {...common}><rect x="4" y="7" width="16" height="14" rx="3" /><path d="M12 3v4M9 13h.01M15 13h.01M9 17h6M2 12h2M20 12h2" /></svg>
+  return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
 }
 
 export default function App() {
@@ -886,6 +896,13 @@ export default function App() {
 
   const pvLines = engineLines.slice(0, multiPv)
   const status = statusFor(game)
+  const navItems: { id: AppPage; label: string; icon: string }[] = [
+    { id: 'home', label: 'Home', icon: 'home' },
+    { id: 'analysis', label: 'Analysis', icon: 'analysis' },
+    { id: 'games', label: 'Games', icon: 'games' },
+    { id: 'bots', label: 'Bots', icon: 'bots' },
+    { id: 'more', label: 'More', icon: 'more' },
+  ]
 
   const openAnalysis = (nextMode: Mode = 'board') => {
     if (nextMode === 'edit') beginEdit()
@@ -936,14 +953,12 @@ export default function App() {
           <section key={page} className="page-content page-enter">
             {page === 'home' && (
               <>
-                <div className="page-heading"><h1>Home</h1><button className="icon-button" aria-label="Settings" onClick={() => setPage('settings')}>⚙</button></div>
+                <div className="page-heading home-page-heading"><div><span className="home-brand">cheass<span>.</span></span><span className="home-page-subtitle">Chess, without the clutter.</span></div><button className="icon-button more-shortcut" aria-label="More" onClick={() => setPage('more')}>•••</button></div>
                 <div className="home-grid">
-                  <button className="home-tile tile-featured" onClick={() => openAnalysis()}><span className="tile-icon">♟</span><span>Analysis</span></button>
-                  <button className="home-tile" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span className="tile-icon">↗</span><span>Import PGN</span></button>
-                  <button className="home-tile" onClick={() => setPage('games')}><span className="tile-icon">▤</span><span>Games</span></button>
-                  <button className="home-tile" onClick={() => setPage('bots')}><span className="tile-icon">◈</span><span>Bots</span></button>
-                  <button className="home-tile" onClick={() => openAnalysis('edit')}><span className="tile-icon">▦</span><span>Board editor</span></button>
-                  <button className="home-tile" onClick={() => setPage('settings')}><span className="tile-icon">⚙</span><span>Settings</span></button>
+                  <button className="home-tile tile-featured" onClick={() => openAnalysis()}><span className="tile-art"><NavIcon name="analysis" /></span><span className="tile-copy"><strong>Analysis</strong><small>Open the board</small></span></button>
+                  <button className="home-tile" onClick={() => setPage('bots')}><span className="tile-art"><NavIcon name="bots" /></span><span className="tile-copy"><strong>Bots</strong><small>Play a game</small></span></button>
+                  <button className="home-tile" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span className="tile-art"><span className="tile-letter">PGN</span></span><span className="tile-copy"><strong>Import game</strong><small>Review a PGN</small></span></button>
+                  <button className="home-tile" onClick={() => openAnalysis('edit')}><span className="tile-art"><span className="tile-letter">＋</span></span><span className="tile-copy"><strong>Board editor</strong><small>Set up a position</small></span></button>
                 </div>
               </>
             )}
@@ -959,6 +974,16 @@ export default function App() {
                 <div className="empty-page"><span className="empty-page-icon">◈</span><h2>Bots</h2></div>
               </>
             )}
+            {page === 'more' && (
+              <>
+                <div className="page-heading"><h1>More</h1></div>
+                <div className="more-list">
+                  <button onClick={() => setPage('settings')}><span>Settings</span><span>›</span></button>
+                  <button onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span>Import PGN</span><span>›</span></button>
+                  <button onClick={() => openAnalysis('edit')}><span>Board editor</span><span>›</span></button>
+                </div>
+              </>
+            )}
             {page === 'settings' && (
               <>
                 <div className="page-heading"><h1>Settings</h1></div>
@@ -972,6 +997,14 @@ export default function App() {
             )}
           </section>
         </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
+              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
+              <span className="bottom-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
       </main>
     )
   }
@@ -1286,8 +1319,15 @@ export default function App() {
           </footer>
         </aside>
       </section>
-      <div className="portrait-note">For the full board, rotate your phone to landscape.</div>
       </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
+              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
+              <span className="bottom-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
     </main>
   )
 }

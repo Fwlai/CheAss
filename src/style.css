@@ -690,3 +690,6 @@ select, input, textarea {
  .welcome-screen,.signin-card,.page-enter,.board-quick-controls{animation:none!important}
  .welcome-primary,.welcome-secondary,.home-tile,.icon-button,.app-nav button{transition:none!important}
 }
+
+.settings-list>div{min-height:57px;display:flex;align-items:center;padding:0 17px;border-bottom:1px solid #2a3328;background:#171d17;color:#dce5d6;font-size:13px}
+.settings-list>div:last-child{border-bottom:0}

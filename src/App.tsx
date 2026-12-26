@@ -938,7 +938,7 @@ export default function App() {
             )}
             {page === 'bots' && (
               <>
-                <div className="page-heading"><h1>Bots</h1><button className="icon-button" aria-label="Add bot" title="Add bot">＋</button></div>
+                <div className="page-heading"><h1>Bots</h1></div>
                 <div className="empty-page"><span className="empty-page-icon">◈</span><h2>Bots</h2></div>
               </>
             )}
@@ -946,10 +946,10 @@ export default function App() {
               <>
                 <div className="page-heading"><h1>Settings</h1></div>
                 <div className="settings-list">
-                  <button><span>Appearance</span><span>›</span></button>
-                  <button><span>Board</span><span>›</span></button>
-                  <button><span>Engine</span><span>›</span></button>
-                  <button><span>Account</span><span>›</span></button>
+                  <div><span>Appearance</span></div>
+                  <div><span>Board</span></div>
+                  <div><span>Engine</span></div>
+                  <div><span>Account</span></div>
                 </div>
               </>
             )}
@@ -969,11 +969,8 @@ export default function App() {
   return (
     <main className="app-shell analysis-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => setPage('home')} aria-label="Back to home">‹</button>
+        <button className="brand back-brand" onClick={() => setPage('home')} aria-label="Back to home">‹</button>
         <span className="analysis-page-title">Analysis</span>
-        <button className="brand" onClick={() => handleMode('board')} aria-label="cheass home">
-          cheass<span>.</span>
-        </button>
         <nav className="mode-tabs" aria-label="Workspace">
           {(['board', 'edit', 'pgn'] as Mode[]).map((item) => (
             <button

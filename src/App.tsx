@@ -916,7 +916,7 @@ export default function App() {
               </button>
             ))}
           </aside>
-          <section className="page-content page-enter">
+          <section key={page} className="page-content page-enter">
             {page === 'home' && (
               <>
                 <div className="page-heading"><h1>Home</h1><button className="icon-button" aria-label="Settings" onClick={() => setPage('settings')}>⚙</button></div>

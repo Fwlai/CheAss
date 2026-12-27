@@ -954,3 +954,109 @@ select, input, textarea {
 @media (prefers-reduced-motion: reduce) {
   .mobile-app *, .bot-game-screen * { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+
+/* Home screen follows the supplied Chess.com mobile reference layout. */
+.mobile-topbar {
+  position: relative;
+  justify-content: center;
+  background: #141814;
+}
+.mobile-topbar-actions {
+  position: absolute;
+  right: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.home-page {
+  width: 100%;
+  max-width: 760px;
+  min-height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.home-tile-grid {
+  flex: 1;
+  min-height: 365px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(160px, 1fr));
+  gap: 10px;
+}
+.home-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 14px 8px;
+  border: 1px solid #303830;
+  border-radius: 10px;
+  background: #1c211c;
+  color: #e8ece4;
+  text-align: center;
+}
+.home-tile:active { background: #242d23; }
+.home-tile-art {
+  width: 66px;
+  height: 66px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 5px;
+  color: #b6cba5;
+}
+.home-tile-art .ui-icon { width: 43px; height: 43px; stroke-width: 1.65; }
+.home-tile-art.puzzle-art { color: #b9c9a9; }
+.home-tile-art.bot-art { color: #a9bd92; }
+.home-tile-art.daily-art { color: #91aa7f; }
+.home-tile-art.vision-art { color: #c1ceb5; }
+.home-tile strong { color: #e7ebe3; font-size: 16px; font-weight: 760; }
+.home-tile small { max-width: 100%; color: #9aa493; font-size: 11px; line-height: 1.35; }
+.home-play-cta {
+  width: 100%;
+  min-height: 62px;
+  flex: none;
+  border: 1px solid #a7bd91;
+  border-radius: 10px;
+  background: #a7bd91;
+  color: #172016;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+}
+.home-play-cta:active { background: #94aa80; }
+.mobile-bottom-nav {
+  min-height: 69px;
+  padding-top: 6px;
+  padding-bottom: calc(7px + env(safe-area-inset-bottom));
+}
+.mobile-nav-item { min-height: 52px; border-radius: 9px; }
+.mobile-nav-item.active { background: #293328; }
+@media (min-width: 680px) {
+  .home-page { gap: 20px; }
+  .home-tile-grid { gap: 12px; grid-template-rows: repeat(2, minmax(190px, 1fr)); }
+  .home-tile-art { width: 76px; height: 76px; }
+  .home-tile-art .ui-icon { width: 48px; height: 48px; }
+  .home-tile strong { font-size: 18px; }
+  .home-play-cta { min-height: 66px; }
+}
+@media (max-width: 380px) {
+  .home-tile-grid { min-height: 345px; grid-template-rows: repeat(2, minmax(150px, 1fr)); gap: 8px; }
+  .home-tile-art { width: 54px; height: 54px; }
+  .home-tile-art .ui-icon { width: 37px; height: 37px; }
+  .home-tile strong { font-size: 14px; }
+  .home-tile small { font-size: 10px; }
+  .home-play-cta { min-height: 58px; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .home-tile-grid { min-height: 250px; grid-template-rows: repeat(2, minmax(105px, 1fr)); }
+  .home-tile-art { width: 42px; height: 42px; margin-bottom: 0; }
+  .home-tile-art .ui-icon { width: 31px; height: 31px; }
+  .home-tile { gap: 4px; padding: 6px; }
+  .home-tile strong { font-size: 12px; }
+  .home-tile small { font-size: 9px; }
+  .home-play-cta { min-height: 46px; font-size: 18px; }
+}

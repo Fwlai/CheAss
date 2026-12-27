@@ -8,13 +8,14 @@ import {
   type BotProfile,
 } from './lib/bots'
 
-type Tab = 'play' | 'puzzles' | 'learn' | 'watch' | 'more'
+type Tab = 'home' | 'puzzles' | 'learn' | 'watch' | 'more'
 type Screen = Tab | 'bots' | 'analysis' | 'bot-game'
 
-type IconName = 'play' | 'puzzle' | 'learn' | 'watch' | 'more' | 'bot' | 'board' | 'book' | 'back' | 'plus' | 'arrow'
+type IconName = 'home' | 'play' | 'puzzle' | 'learn' | 'watch' | 'more' | 'bot' | 'board' | 'book' | 'back' | 'plus' | 'arrow'
 
 function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, React.ReactNode> = {
+    home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" /></>,
     play: <path d="M8 5.5v13l10-6.5-10-6.5Z" />,
     puzzle: <><path d="M8 4h3.2a2.3 2.3 0 1 1 4.6 0H19v4.2a2.3 2.3 0 1 0 0 4.6V17h-4.2a2.3 2.3 0 1 1-4.6 0H6v-4.2a2.3 2.3 0 1 0 0-4.6V4h2Z" /></>,
     learn: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z" /><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" /></>,
@@ -46,83 +47,39 @@ function PageHeader({ eyebrow, title, description }: { eyebrow?: string; title: 
 }
 
 function PlayHome({
-  bots,
   onOpenBots,
   onOpenAnalysis,
   onNavigate,
-  onPlayBot,
 }: {
-  bots: BotProfile[]
   onOpenBots: () => void
   onOpenAnalysis: () => void
   onNavigate: (tab: Tab) => void
-  onPlayBot: (bot: BotProfile) => void
 }) {
   return (
-    <div className="page-stack">
-      <PageHeader eyebrow="YOUR CHESS SPACE" title="Play" description="Choose a way to play, practise or study." />
-
-      <section className="play-hero">
-        <div className="play-hero-copy">
-          <span className="feature-kicker">READY WHEN YOU ARE</span>
-          <h2>Make your next move.</h2>
-          <p>Play against a local chess engine or open your analysis board.</p>
-          <div className="hero-actions">
-            <button className="action-primary" onClick={onOpenBots}>Play a bot <Icon name="arrow" /></button>
-            <button className="action-secondary" onClick={onOpenAnalysis}>Analysis board</button>
-          </div>
-        </div>
-        <div className="hero-chess-mark" aria-hidden="true">♞</div>
-      </section>
-
-      <section className="rating-strip" aria-label="Ratings">
-        {['Bullet', 'Blitz', 'Rapid', 'Daily'].map((rating) => (
-          <div className="rating-item" key={rating}>
-            <span>{rating}</span>
-            <strong>—</strong>
-          </div>
-        ))}
-      </section>
-
-      <section className="content-section">
-        <div className="section-heading-row"><h2>Choose your game</h2><button className="text-action" onClick={onOpenBots}>All bots</button></div>
-        <div className="shortcut-grid">
-          <button className="shortcut-card" onClick={onOpenBots}>
-            <span className="shortcut-icon"><Icon name="bot" /></span>
-            <strong>Play bots</strong>
-            <small>Choose an opponent</small>
-          </button>
-          <button className="shortcut-card" onClick={() => onNavigate('puzzles')}>
-            <span className="shortcut-icon"><Icon name="puzzle" /></span>
-            <strong>Puzzles</strong>
-            <small>Train your tactics</small>
-          </button>
-          <button className="shortcut-card" onClick={onOpenAnalysis}>
-            <span className="shortcut-icon"><Icon name="board" /></span>
-            <strong>Analysis</strong>
-            <small>Explore any position</small>
-          </button>
-          <button className="shortcut-card" onClick={() => onNavigate('learn')}>
-            <span className="shortcut-icon"><Icon name="learn" /></span>
-            <strong>Learn</strong>
-            <small>Study your games</small>
-          </button>
-        </div>
-      </section>
-
-      <section className="content-section">
-        <div className="section-heading-row"><h2>Pick up and play</h2><button className="text-action" onClick={onOpenBots}>See all</button></div>
-        <div className="featured-bots">
-          {bots.slice(0, 3).map((bot) => (
-            <article className="featured-bot" key={bot.id}>
-              <span className="bot-avatar">{bot.name.slice(0, 1).toUpperCase()}</span>
-              <div className="featured-bot-info"><strong>{bot.name}</strong><small>Rating {bot.rating}</small></div>
-              <button className="mini-play" onClick={() => onPlayBot(bot)} aria-label={'Play ' + bot.name}><Icon name="play" /></button>
-            </article>
-          ))}
-        </div>
-      </section>
-      <p className="local-note">Games against bots run on your device. No account or online pairing is required.</p>
+    <div className="home-page">
+      <div className="home-tile-grid">
+        <button className="home-tile" onClick={() => onNavigate('puzzles')}>
+          <span className="home-tile-art puzzle-art"><Icon name="puzzle" /></span>
+          <strong>Puzzles</strong>
+          <small>Play to solve</small>
+        </button>
+        <button className="home-tile" onClick={onOpenBots}>
+          <span className="home-tile-art bot-art"><Icon name="bot" /></span>
+          <strong>Play Bots</strong>
+          <small>Choose an opponent</small>
+        </button>
+        <button className="home-tile" onClick={() => onNavigate('puzzles')}>
+          <span className="home-tile-art daily-art"><Icon name="learn" /></span>
+          <strong>Daily Puzzle</strong>
+          <small>One position at a time</small>
+        </button>
+        <button className="home-tile" onClick={onOpenAnalysis}>
+          <span className="home-tile-art vision-art"><Icon name="board" /></span>
+          <strong>Analysis</strong>
+          <small>Explore with Stockfish</small>
+        </button>
+      </div>
+      <button className="home-play-cta" onClick={onOpenBots}>Play</button>
     </div>
   )
 }
@@ -267,16 +224,16 @@ function MorePage({ onOpenAnalysis, onOpenBots }: { onOpenAnalysis: () => void; 
 }
 
 const NAV_ITEMS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'play', label: 'Play', icon: 'play' },
+  { id: 'home', label: 'Home', icon: 'home' },
   { id: 'puzzles', label: 'Puzzles', icon: 'puzzle' },
-  { id: 'learn', label: 'Lessons', icon: 'learn' },
+  { id: 'learn', label: 'Learn', icon: 'learn' },
   { id: 'watch', label: 'Watch', icon: 'watch' },
   { id: 'more', label: 'More', icon: 'more' },
 ]
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('play')
-  const [activeTab, setActiveTab] = useState<Tab>('play')
+  const [screen, setScreen] = useState<Screen>('home')
+  const [activeTab, setActiveTab] = useState<Tab>('home')
   const [returnTab, setReturnTab] = useState<Tab>('play')
   const [bots, setBots] = useState<BotProfile[]>(() => loadBotProfiles())
   const [selectedBot, setSelectedBot] = useState<BotProfile | null>(null)
@@ -290,7 +247,7 @@ export default function App() {
     setScreen('analysis')
   }
   const openBots = () => {
-    setActiveTab('play')
+    setActiveTab('home')
     setScreen('bots')
   }
   const playBot = (bot: BotProfile) => {
@@ -315,20 +272,19 @@ export default function App() {
     return <BotGame bot={selectedBot} onExit={() => setScreen('bots')} />
   }
 
-  const navActive = screen === 'bots' ? 'play' : screen as Tab
+  const navActive = screen === 'bots' ? 'home' : screen as Tab
 
   return (
     <div className="mobile-app">
       <header className="mobile-topbar">
-        <button className="mobile-brand" onClick={() => navigate('play')} aria-label="cheass home">cheass<span>.</span></button>
+        <button className="mobile-brand" onClick={() => navigate('home')} aria-label="cheass home">cheass<span>.</span></button>
         <div className="mobile-topbar-actions">
-          <span className="local-status">LOCAL</span>
           <button className="profile-button" onClick={() => navigate('more')} aria-label="More options">F</button>
         </div>
       </header>
 
       <main className="mobile-content" key={screen}>
-        {screen === 'play' && <PlayHome bots={bots} onOpenBots={openBots} onOpenAnalysis={openAnalysis} onNavigate={navigate} onPlayBot={playBot} />}
+        {screen === 'home' && <PlayHome onOpenBots={openBots} onOpenAnalysis={openAnalysis} onNavigate={navigate} />}
         {screen === 'bots' && <BotsPage bots={bots} onPlay={playBot} onAdd={addBot} onRemove={removeBot} />}
         {screen === 'puzzles' && <PuzzlesPage onOpenAnalysis={openAnalysis} />}
         {screen === 'learn' && <LearnPage onOpenAnalysis={openAnalysis} />}

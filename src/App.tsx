@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
+import BotGame from './BotGame'
+import { createCustomBot, loadBotProfiles, persistBotProfiles, type BotProfile } from './lib/bots'
 import { buildGameReview, type GameReview, type MoveGrade } from './lib/review'
 import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePercentages, type ExplorerData } from './lib/explorer'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
-type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more'
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more' | 'puzzles' | 'learn' | 'watch' | 'bot-game'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -114,20 +116,89 @@ function statusFor(game: Chess) {
 function NavIcon({ name }: { name: string }) {
   const common = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
   if (name === 'home') return <svg {...common}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>
-  if (name === 'analysis') return <svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
+  if (name === 'puzzles') return <svg {...common}><path d="M8 4h3a2 2 0 1 1 4 0h5v5a2 2 0 1 0 0 4v6h-5a2 2 0 1 1-4 0H5v-5a2 2 0 1 0 0-4V4h3Z" /></svg>
+  if (name === 'learn') return <svg {...common}><path d="M4 5a2 2 0 0 1 2-2h14v17H6a2 2 0 0 0-2 2V5Z" /><path d="M4 17a2 2 0 0 1 2-2h14M8 7h8M8 11h6" /></svg>
+  if (name === 'watch') return <svg {...common}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m10 9 5 3-5 3V9Z" /></svg>
+  if (name === 'analysis') return <svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 function BotsDirectory({
+  bots,
+  onAdd,
+  onRemove,
+  onPlay,
+}: {
+  bots: BotProfile[]
+  onAdd: (name: string, rating: number, description: string) => void
+  onRemove: (id: string) => void
+  onPlay: (bot: BotProfile) => void
+}) {
+  const [formOpen, setFormOpen] = useState(false)
+
+  const submitBot = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    const rating = Number(form.get('rating') || 800)
+    const description = String(form.get('description') || '').trim()
+    if (!name) return
+    onAdd(name, rating, description)
+    event.currentTarget.reset()
+    setFormOpen(false)
+  }
+
+  return (
+    <div className="bot-directory">
+      <div className="page-heading bot-directory-heading">
+        <div><h1>Bots</h1><p>Choose an opponent or create your own.</p></div>
+        <button className="bot-add-button" onClick={() => setFormOpen((value) => !value)}>＋ Add bot</button>
+      </div>
+      {formOpen && (
+        <form className="bot-create-form" onSubmit={submitBot}>
+          <div className="bot-create-title"><strong>Create a bot</strong><button type="button" onClick={() => setFormOpen(false)}>Cancel</button></div>
+          <label>Bot name<input name="name" required maxLength={24} placeholder="e.g. Night Owl" /></label>
+          <div className="bot-create-fields">
+            <label>Approx. rating<input name="rating" type="number" min="100" max="3000" defaultValue="800" /></label>
+            <label>Personality<input name="description" maxLength={100} placeholder="Calm, tactical, aggressive…" /></label>
+          </div>
+          <p>Rating controls the local engine depth. It is an estimate, not an online rating.</p>
+          <button className="bot-save-button" type="submit">Save bot</button>
+        </form>
+      )}
+      <div className="bot-directory-grid">
+        {bots.map((bot) => (
+          <article className="bot-card" key={bot.id}>
+            <div className="bot-card-head">
+              <span className={'bot-avatar' + (bot.custom ? ' custom' : '')}>{bot.name.slice(0, 1).toUpperCase()}</span>
+              <div><strong>{bot.name}</strong><small>Rating {bot.rating} · {bot.custom ? 'CUSTOM' : 'BOT'}</small></div>
+              {bot.custom && <button className="bot-remove-button" onClick={() => onRemove(bot.id)} aria-label={'Remove ' + bot.name}>×</button>}
+            </div>
+            <p>{bot.description}</p>
+            <div className="bot-card-foot">
+              <span>Engine level {bot.depth}</span>
+              <button onClick={() => onPlay(bot)}>Play <span>›</span></button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <p className="bot-directory-note">Custom bots are stored on this device. You can add or remove them at any time.</p>
+    </div>
+  )
+}
+
+15h18M9 3v18M15 3v18" /></svg>
   if (name === 'games') return <svg {...common}><path d="M4 5h16M4 12h16M4 19h16M7 3 4 5l3 2M17 10l3 2-3 2" /></svg>
   if (name === 'bots') return <svg {...common}><rect x="4" y="7" width="16" height="14" rx="3" /><path d="M12 3v4M9 13h.01M15 13h.01M9 17h6M2 12h2M20 12h2" /></svg>
   return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
 }
 
 export default function App() {
-  const [page, setPageState] = useState<AppPage>('welcome')
+  const [page, setPageState] = useState<AppPage>('home')
   const setPage = (nextPage: AppPage) => {
     if (nextPage === page) return
     window.history.pushState({ cheassPage: nextPage }, '', window.location.href)
     setPageState(nextPage)
   }
   const [authNotice, setAuthNotice] = useState(false)
+  const [bots, setBots] = useState<BotProfile[]>(() => loadBotProfiles())
+  const [selectedBot, setSelectedBot] = useState<BotProfile | null>(null)
   const [mode, setMode] = useState<Mode>('board')
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   const [game, setGame] = useState(() => new Chess())
@@ -901,11 +972,26 @@ export default function App() {
   const status = statusFor(game)
   const navItems: { id: AppPage; label: string; icon: string }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'analysis', label: 'Analysis', icon: 'analysis' },
-    { id: 'games', label: 'Games', icon: 'games' },
-    { id: 'bots', label: 'Bots', icon: 'bots' },
+    { id: 'puzzles', label: 'Puzzles', icon: 'puzzles' },
+    { id: 'learn', label: 'Learn', icon: 'learn' },
+    { id: 'watch', label: 'Watch', icon: 'watch' },
     { id: 'more', label: 'More', icon: 'more' },
   ]
+
+  const addBotProfile = (name: string, rating: number, description: string) => {
+    const next = [...bots, createCustomBot(name, rating, description)]
+    setBots(next)
+    persistBotProfiles(next)
+  }
+  const removeBotProfile = (id: string) => {
+    const next = bots.filter((bot) => bot.id !== id)
+    setBots(next)
+    persistBotProfiles(next)
+  }
+  const startBotGame = (bot: BotProfile) => {
+    setSelectedBot(bot)
+    setPage('bot-game')
+  }
 
   const openAnalysis = (nextMode: Mode = 'board') => {
     if (nextMode === 'edit') beginEdit()
@@ -924,6 +1010,10 @@ export default function App() {
         </div>
       </main>
     )
+  }
+
+  if (page === 'bot-game' && selectedBot) {
+    return <BotGame bot={selectedBot} onExit={() => setPage('bots')} />
   }
 
   if (page === 'signin') {
@@ -953,13 +1043,56 @@ export default function App() {
         <div className="app-layout">
           <section key={page} className="page-content page-enter">
             {page === 'home' && (
-              <>
-                <div className="page-heading"><h1>Home</h1></div>
+              <section className="home-screen">
                 <div className="home-grid">
-                  <button className="home-tile tile-featured" onClick={() => openAnalysis()}><span className="tile-art"><NavIcon name="analysis" /></span><span className="tile-copy"><strong>Analysis</strong><small>Open the board</small></span></button>
-                  <button className="home-tile" onClick={() => setPage('bots')}><span className="tile-art"><NavIcon name="bots" /></span><span className="tile-copy"><strong>Bots</strong><small>Play a game</small></span></button>
-                  <button className="home-tile" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span className="tile-art"><span className="tile-letter">PGN</span></span><span className="tile-copy"><strong>Import game</strong><small>Review a PGN</small></span></button>
-                  <button className="home-tile" onClick={() => openAnalysis('edit')}><span className="tile-art"><span className="tile-letter">＋</span></span><span className="tile-copy"><strong>Board editor</strong><small>Set up a position</small></span></button>
+                  <button className="home-tile" onClick={() => setPage('puzzles')}>
+                    <span className="tile-art"><NavIcon name="puzzles" /></span>
+                    <span className="tile-copy"><strong>Puzzles</strong><small>Play to solve</small></span>
+                  </button>
+                  <button className="home-tile" onClick={() => setPage('bots')}>
+                    <span className="tile-art bot-art"><NavIcon name="bots" /></span>
+                    <span className="tile-copy"><strong>Play Bots</strong><small>Choose an opponent</small></span>
+                  </button>
+                  <button className="home-tile" onClick={() => setPage('puzzles')}>
+                    <span className="tile-art daily-art"><NavIcon name="puzzles" /></span>
+                    <span className="tile-copy"><strong>Daily Puzzle</strong><small>One position at a time</small></span>
+                  </button>
+                  <button className="home-tile" onClick={() => openAnalysis()}>
+                    <span className="tile-art vision-art"><NavIcon name="analysis" /></span>
+                    <span className="tile-copy"><strong>Vision</strong><small>Open the analysis board</small></span>
+                  </button>
+                </div>
+                <button className="home-play-cta" onClick={() => setPage('bots')}>Play</button>
+              </section>
+            )}
+            {page === 'puzzles' && (
+              <>
+                <div className="page-heading"><h1>Puzzles</h1></div>
+                <div className="empty-page">
+                  <span className="empty-page-icon"><NavIcon name="puzzles" /></span>
+                  <h2>Puzzle training is not connected yet</h2>
+                  <p>Daily and tactical puzzle sources can be added here without changing the app shell.</p>
+                  <button className="welcome-secondary" onClick={() => openAnalysis()}>Open analysis board</button>
+                </div>
+              </>
+            )}
+            {page === 'learn' && (
+              <>
+                <div className="page-heading"><h1>Learn</h1></div>
+                <div className="learn-list">
+                  <button onClick={() => openAnalysis()}><span><strong>Understand the evaluation</strong><small>Read the score, depth and candidate lines.</small></span><b>›</b></button>
+                  <button onClick={() => openAnalysis()}><span><strong>Explore openings</strong><small>Compare common continuations with the explorer.</small></span><b>›</b></button>
+                  <button onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span><strong>Review a game</strong><small>Import a PGN and inspect each move.</small></span><b>›</b></button>
+                </div>
+              </>
+            )}
+            {page === 'watch' && (
+              <>
+                <div className="page-heading"><h1>Watch</h1></div>
+                <div className="empty-page">
+                  <span className="empty-page-icon"><NavIcon name="watch" /></span>
+                  <h2>No videos yet</h2>
+                  <p>A video feed is not connected. This page is ready for one when needed.</p>
                 </div>
               </>
             )}
@@ -970,16 +1103,21 @@ export default function App() {
               </>
             )}
             {page === 'bots' && (
-              <>
-                <div className="page-heading"><h1>Bots</h1></div>
-                <div className="empty-page"><span className="empty-page-icon">◈</span><h2>Bots</h2></div>
-              </>
+              <BotsDirectory
+                bots={bots}
+                onAdd={addBotProfile}
+                onRemove={removeBotProfile}
+                onPlay={startBotGame}
+              />
             )}
             {page === 'more' && (
               <>
                 <div className="page-heading"><h1>More</h1></div>
                 <div className="more-list">
+                  <button onClick={() => setPage('bots')}><span>Play Bots</span><span>›</span></button>
+                  <button onClick={() => setPage('games')}><span>Saved games</span><span>›</span></button>
                   <button onClick={() => setPage('settings')}><span>Settings</span><span>›</span></button>
+                  <button onClick={() => setPage('signin')}><span>Account</span><span>›</span></button>
                   <button onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span>Import PGN</span><span>›</span></button>
                   <button onClick={() => openAnalysis('edit')}><span>Board editor</span><span>›</span></button>
                 </div>

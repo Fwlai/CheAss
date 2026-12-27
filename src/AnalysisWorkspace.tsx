@@ -1,0 +1,1167 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
+import { Chessground } from '@lichess-org/chessground'
+import { ChessEngine, type EngineLine } from './lib/engine'
+import { buildGameReview, type GameReview, type MoveGrade } from './lib/review'
+import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePercentages, type ExplorerData } from './lib/explorer'
+import '@lichess-org/chessground/assets/chessground.base.css'
+import '@lichess-org/chessground/assets/chessground.cburnett.css'
+
+type Mode = 'board' | 'edit' | 'pgn'
+type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
+type PieceColor = 'white' | 'black'
+type PendingPromotion = { from: string; to: string; color: PieceColor }
+type OpeningInfo = { eco: string; name: string }
+type OpeningRow = [string, string, string]
+type ReviewPosition = { fen: string; turn: 'w' | 'b'; terminalWdl: [number, number, number] | null }
+type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; bookFlags: boolean[]; index: number; depth: number }
+
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+const GLYPHS: Record<string, string> = {
+  K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+  k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
+}
+const ROLES: EditorRole[] = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn']
+const ROLE_LETTERS: Record<EditorRole, string> = {
+  king: 'K', queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P',
+}
+
+function replay(rootFen: string, moves: Move[], ply: number) {
+  const next = new Chess(rootFen)
+  for (const move of moves.slice(0, ply)) {
+    next.move({ from: move.from, to: move.to, promotion: move.promotion })
+  }
+  return next
+}
+
+function legalDestinations(game: Chess) {
+  const result = new Map<string, string[]>()
+  for (const move of game.moves({ verbose: true })) {
+    const current = result.get(move.from) ?? []
+    current.push(move.to)
+    result.set(move.from, current)
+  }
+  return result
+}
+
+function lineToSan(fen: string, pv: string[]) {
+  const position = new Chess(fen)
+  const san: string[] = []
+  for (const uci of pv) {
+    try {
+      const move = position.move({
+        from: uci.slice(0, 2) as Square,
+        to: uci.slice(2, 4) as Square,
+        ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
+      })
+      san.push(move.san)
+    } catch {
+      break
+    }
+  }
+  return san.join(' ')
+}
+
+function compactNodes(value = 0) {
+  if (value >= 1_000_000) return (value / 1_000_000).toFixed(1) + 'M'
+  if (value >= 10_000) return Math.round(value / 1_000) + 'k'
+  return String(value)
+}
+
+function scoreLabel(line: EngineLine | undefined, turn: 'w' | 'b') {
+  if (!line) return '—'
+  const perspective = turn === 'b' ? -1 : 1
+  if (line.mate !== null) {
+    const mate = line.mate * perspective
+    return (mate > 0 ? '+' : '−') + 'M' + Math.abs(mate)
+  }
+  const score = line.score * perspective
+  return (score > 0 ? '+' : '') + score.toFixed(2)
+}
+
+function engineArrow(line: EngineLine, brush: 'blue' | 'red') {
+  const uci = line.pv[0]
+  if (!uci || uci.length < 4) return null
+  return { orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush }
+}
+
+function terminalWdl(game: Chess): [number, number, number] | null {
+  if (game.isCheckmate()) return [0, 0, 1000]
+  if (game.isDraw()) return [0, 1000, 0]
+  return null
+}
+
+function gradeCode(grade: MoveGrade) {
+  const codes: Record<MoveGrade, string> = {
+    Best: 'B', Excellent: '!', Good: 'G',
+    Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—', Book: 'BK', 'Missed Win': 'MW',
+  }
+  return codes[grade]
+}
+
+function statusFor(game: Chess) {
+  if (game.isCheckmate()) return 'Checkmate'
+  if (game.isStalemate()) return 'Stalemate'
+  if (game.isThreefoldRepetition()) return 'Threefold repetition'
+  if (game.isInsufficientMaterial()) return 'Draw by insufficient material'
+  if (game.isDraw()) return 'Draw'
+  if (game.isCheck()) return game.turn() === 'w' ? 'White in check' : 'Black in check'
+  return game.turn() === 'w' ? 'White to move' : 'Black to move'
+}
+
+export default function AnalysisWorkspace({ onExit }: { onExit?: () => void }) {
+  const [mode, setMode] = useState<Mode>('board')
+  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
+  const [game, setGame] = useState(() => new Chess())
+  const [rootFen, setRootFen] = useState(START_FEN)
+  const [moveHistory, setMoveHistory] = useState<Move[]>([])
+  const [cursor, setCursor] = useState(0)
+  const [flipped, setFlipped] = useState(false)
+  const [depth, setDepth] = useState(14)
+  const [multiPv, setMultiPv] = useState(2)
+  const [engineLines, setEngineLines] = useState<EngineLine[]>([])
+  const [engineStatus, setEngineStatus] = useState('Loading engine')
+  const [pgnText, setPgnText] = useState('')
+  const [error, setError] = useState('')
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null)
+  const [opening, setOpening] = useState<OpeningInfo | null>(null)
+  const [gameReview, setGameReview] = useState<GameReview | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  const [reviewProgress, setReviewProgress] = useState<{ done: number; total: number } | null>(null)
+  const [explorerOpen, setExplorerOpen] = useState(false)
+  const [explorerData, setExplorerData] = useState<ExplorerData | null>(null)
+  const [explorerDataKey, setExplorerDataKey] = useState('')
+  const [explorerLoading, setExplorerLoading] = useState(false)
+  const [explorerError, setExplorerError] = useState('')
+  const [pgnHeaders, setPgnHeaders] = useState<Record<string, string>>({})
+  const [pgnComments, setPgnComments] = useState<{ fen: string; comment: string }[]>([])
+  const [editorFen, setEditorFen] = useState(START_FEN)
+  const [editorRole, setEditorRole] = useState<EditorRole>('queen')
+  const [editorColor, setEditorColor] = useState<PieceColor>('white')
+  const [deleteMode, setDeleteMode] = useState(false)
+  const [placeMode, setPlaceMode] = useState(false)
+
+  const boardRef = useRef<HTMLDivElement>(null)
+  const groundRef = useRef<ReturnType<typeof Chessground> | null>(null)
+  const engineRef = useRef<ChessEngine | null>(null)
+  const gameRef = useRef(game)
+  const rootFenRef = useRef(rootFen)
+  const movesRef = useRef(moveHistory)
+  const cursorRef = useRef(cursor)
+  const modeRef = useRef(mode)
+  const flippedRef = useRef(flipped)
+  const editorFenRef = useRef(editorFen)
+  const fenRef = useRef(game.fen())
+  const depthRef = useRef(depth)
+  const multiPvRef = useRef(multiPv)
+  const openingsRef = useRef<Map<string, OpeningInfo> | null>(null)
+  const openingsPromiseRef = useRef<Promise<Map<string, OpeningInfo>> | null>(null)
+  const reviewSessionRef = useRef<ReviewSession | null>(null)
+  const explorerAbortRef = useRef<AbortController | null>(null)
+  const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
+
+  gameRef.current = game
+  rootFenRef.current = rootFen
+  movesRef.current = moveHistory
+  cursorRef.current = cursor
+  modeRef.current = mode
+  flippedRef.current = flipped
+
+  useEffect(() => {
+    const phoneLandscape = window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)')
+    const syncPanel = () => setPanelOpen(modeRef.current === 'board' ? !phoneLandscape.matches : true)
+    phoneLandscape.addEventListener('change', syncPanel)
+    return () => phoneLandscape.removeEventListener('change', syncPanel)
+  }, [])
+  editorFenRef.current = editorFen
+  fenRef.current = mode === 'edit' ? editorFen : game.fen()
+  depthRef.current = depth
+  multiPvRef.current = multiPv
+
+  const gameFen = game.fen()
+  const primaryLine = engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
+  const whiteScore = primaryLine
+    ? primaryLine.mate !== null
+      ? (primaryLine.mate * (game.turn() === 'b' ? -1 : 1) > 0 ? 99 : 1)
+      : 50 + primaryLine.score * (game.turn() === 'b' ? -1 : 1) * 9
+    : 50
+  const evalHeight = Math.max(2, Math.min(98, whiteScore))
+  const scoreText = scoreLabel(primaryLine, game.turn())
+  const explorerMoves = moveHistory.slice(0, cursor).map((move) => move.from + move.to + (move.promotion ?? ''))
+  const currentExplorerKey = explorerKey(rootFen, explorerMoves)
+  const explorerStale = explorerDataKey !== currentExplorerKey
+
+  const saveEditorPlacement = useCallback(() => {
+    const api = groundRef.current
+    if (!api) return
+    const fields = editorFenRef.current.trim().split(/\s+/)
+    while (fields.length < 6) fields.push('-')
+    fields[0] = api.getFen()
+    const next = fields.slice(0, 6).join(' ')
+    editorFenRef.current = next
+    setEditorFen(next)
+  }, [])
+
+  const makeMove = useCallback((from: string, to: string, promotion?: PieceSymbol) => {
+    cancelReview(false)
+    setGameReview(null)
+    const current = gameRef.current
+    const piece = current.get(from as Square)
+    const isPromotion = piece?.type === 'p' && (to[1] === '8' || to[1] === '1')
+    if (isPromotion && !promotion) {
+      groundRef.current?.set({ fen: current.fen(), lastMove: [] } as never)
+      setPendingPromotion({
+        from,
+        to,
+        color: piece.color === 'w' ? 'white' : 'black',
+      })
+      return
+    }
+
+    try {
+      const next = new Chess(current.fen())
+      const move = next.move({
+        from: from as Square,
+        to: to as Square,
+        promotion: promotion ?? 'q',
+      })
+      const nextHistory = movesRef.current.slice(0, cursorRef.current)
+      nextHistory.push(move)
+      movesRef.current = nextHistory
+      cursorRef.current = nextHistory.length
+      gameRef.current = next
+      setMoveHistory(nextHistory)
+      setCursor(nextHistory.length)
+      setGame(next)
+      setPendingPromotion(null)
+      setError('')
+    } catch {
+      groundRef.current?.set({ fen: current.fen(), lastMove: [] } as never)
+    }
+  }, [])
+
+  onGroundMoveRef.current = (from, to) => {
+    if (modeRef.current === 'edit') {
+      saveEditorPlacement()
+      return
+    }
+    makeMove(from, to)
+  }
+
+  useEffect(() => {
+    const element = boardRef.current
+    if (!element) return
+
+    const initial = gameRef.current
+    const api = Chessground(element, {
+      fen: initial.fen(),
+      orientation: flippedRef.current ? 'black' : 'white',
+      coordinates: true,
+      animation: { enabled: true, duration: 130 },
+      highlight: { lastMove: true, check: true },
+      movable: {
+        color: initial.turn() === 'w' ? 'white' : 'black',
+        dests: legalDestinations(initial) as never,
+        showDests: true,
+        free: false,
+        events: {
+          after: (from: string, to: string) => onGroundMoveRef.current(from, to),
+        },
+      },
+      selectable: { enabled: true },
+      drawable: { enabled: false, visible: true },
+    } as never)
+
+    groundRef.current = api
+    return () => {
+      api.destroy()
+      groundRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const api = groundRef.current
+    if (!api) return
+
+    const current = game
+    const activeFen = mode === 'edit' ? editorFen : current.fen()
+    const last = current.history({ verbose: true }).at(-1)
+    const editable = mode === 'edit'
+    const reviewOnly = mode === 'pgn'
+
+    api.set({
+      fen: activeFen,
+      orientation: flipped ? 'black' : 'white',
+      turnColor: editable
+        ? (activeFen.split(' ')[1] === 'b' ? 'black' : 'white')
+        : (current.turn() === 'b' ? 'black' : 'white'),
+      check: !editable && current.isCheck()
+        ? (current.turn() === 'b' ? 'black' : 'white')
+        : false,
+      lastMove: editable || !last ? [] : [last.from, last.to],
+      highlight: { lastMove: true, check: true },
+      animation: { enabled: true, duration: 130 },
+      movable: editable
+        ? {
+            free: true,
+            color: 'both',
+            showDests: false,
+            events: { after: () => saveEditorPlacement() },
+          }
+        : {
+            free: false,
+            color: reviewOnly ? undefined : (current.turn() === 'b' ? 'black' : 'white'),
+            dests: reviewOnly ? new Map() : legalDestinations(current),
+            showDests: true,
+            events: { after: (from: string, to: string) => onGroundMoveRef.current(from, to) },
+          },
+      selectable: { enabled: !reviewOnly },
+      drawable: { enabled: false, visible: true },
+    } as never)
+  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement])
+
+  useEffect(() => {
+    let cancelled = false
+    const played = moveHistory.slice(0, cursor).map((move) => move.san)
+
+    if (mode === 'edit' || rootFen !== START_FEN || played.length === 0) {
+      setOpening(null)
+      return
+    }
+
+    const loadOpeningMap = async (): Promise<Map<string, OpeningInfo>> => {
+      if (openingsRef.current) return openingsRef.current
+      if (!openingsPromiseRef.current) {
+        openingsPromiseRef.current = fetch(import.meta.env.BASE_URL + 'openings.json')
+          .then((response) => {
+            if (!response.ok) throw new Error('Opening data is unavailable')
+            return response.json() as Promise<OpeningRow[]>
+          })
+          .then((rows) => {
+            const map = new Map<string, OpeningInfo>()
+            for (const [sequence, eco, name] of rows) {
+              if (!map.has(sequence)) map.set(sequence, { eco, name })
+            }
+            openingsRef.current = map
+            return map
+          })
+          .catch((error) => {
+            openingsPromiseRef.current = null
+            throw error
+          })
+      }
+      return openingsPromiseRef.current
+    }
+
+    loadOpeningMap().then((map) => {
+      if (cancelled) return
+      let match: OpeningInfo | null = null
+      for (let length = 1; length <= played.length; length++) {
+        const candidate = map.get(played.slice(0, length).join(' '))
+        if (candidate) match = candidate
+      }
+      setOpening(match)
+    }).catch(() => {
+      if (!cancelled) setOpening(null)
+    })
+
+    return () => { cancelled = true }
+  }, [moveHistory, cursor, rootFen, mode])
+
+  useEffect(() => {
+    const resumeOrPause = () => {
+      const engine = engineRef.current
+      if (!engine) return
+      if (document.visibilityState === 'hidden') {
+        engine.stop()
+        setEngineStatus(reviewSessionRef.current?.active ? 'Review paused' : 'Paused')
+      } else if (reviewSessionRef.current?.active) {
+        advanceReview()
+      } else if (modeRef.current !== 'edit') {
+        setEngineStatus('Analyzing')
+        engine.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+      }
+    }
+    document.addEventListener('visibilitychange', resumeOrPause)
+    return () => document.removeEventListener('visibilitychange', resumeOrPause)
+  }, [])
+
+  const loadExplorer = async () => {
+    const root = rootFenRef.current
+    const moves = movesRef.current.slice(0, cursorRef.current)
+      .map((move) => move.from + move.to + (move.promotion ?? ''))
+    const key = explorerKey(root, moves)
+    setExplorerOpen(true)
+    setExplorerError('')
+    const cached = cachedExplorer(key)
+    if (cached) {
+      setExplorerData(cached)
+      setExplorerDataKey(key)
+      setExplorerLoading(false)
+      return
+    }
+
+    explorerAbortRef.current?.abort()
+    const controller = new AbortController()
+    explorerAbortRef.current = controller
+    setExplorerLoading(true)
+    try {
+      const result = await fetchExplorer(root, moves, controller.signal)
+      if (controller.signal.aborted) return
+      setExplorerData(result)
+      setExplorerDataKey(key)
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setExplorerError(reason instanceof Error ? reason.message : 'Opening Explorer could not be reached.')
+      }
+    } finally {
+      if (explorerAbortRef.current === controller) {
+        explorerAbortRef.current = null
+        setExplorerLoading(false)
+      }
+    }
+  }
+
+  const toggleExplorer = () => {
+    if (explorerOpen) {
+      explorerAbortRef.current?.abort()
+      explorerAbortRef.current = null
+      setExplorerLoading(false)
+      setExplorerOpen(false)
+    } else {
+      loadExplorer()
+    }
+  }
+
+  const cancelReview = (resume = true) => {
+    const session = reviewSessionRef.current
+    if (!session) return
+    session.active = false
+    reviewSessionRef.current = null
+    engineRef.current?.stop()
+    setReviewing(false)
+    setReviewProgress(null)
+    if (resume && modeRef.current !== 'edit') {
+      setEngineStatus('Analyzing')
+      engineRef.current?.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+    }
+  }
+
+  const advanceReview = () => {
+    const session = reviewSessionRef.current
+    if (!session?.active) return
+
+    while (session.index < session.positions.length) {
+      const current = session.positions[session.index]
+      if (current.terminalWdl) {
+        session.results[session.index] = {
+          depth: 0, score: 0, mate: current.terminalWdl[2] === 1000 ? -10 : null, pv: [], multipv: 1,
+          nodes: 0, nps: 0, time: 0, wdl: current.terminalWdl,
+        }
+        session.index += 1
+        setReviewProgress({ done: session.index, total: session.positions.length })
+        continue
+      }
+      setEngineStatus('Reviewing')
+      engineRef.current?.analyze(current.fen, session.depth, 1)
+      return
+    }
+
+    session.active = false
+    reviewSessionRef.current = null
+    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn), session.bookFlags))
+    setReviewProgress(null)
+    setReviewing(false)
+    setEngineStatus('Ready')
+    if (modeRef.current !== 'edit') {
+      engineRef.current?.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+    }
+  }
+
+  const runReview = () => {
+    const moves = movesRef.current.slice()
+    if (!moves.length || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
+
+    try {
+      const position = new Chess(rootFenRef.current)
+      const positions: ReviewPosition[] = []
+      const pushPosition = () => positions.push({
+        fen: position.fen(),
+        turn: position.turn(),
+        terminalWdl: terminalWdl(position),
+      })
+      pushPosition()
+      for (const move of moves) {
+        position.move({ from: move.from, to: move.to, promotion: move.promotion })
+        pushPosition()
+      }
+
+      reviewSessionRef.current = {
+        active: true,
+        positions,
+        results: Array(positions.length).fill(null),
+        moves,
+        bookFlags: (() => {
+          const prefixes = new Set<string>()
+          for (const sequence of openingsRef.current?.keys() ?? []) {
+            const tokens = sequence.split(' ')
+            for (let length = 1; length <= tokens.length; length += 1) {
+              prefixes.add(tokens.slice(0, length).join(' '))
+            }
+          }
+          const flags: boolean[] = []
+          const played: string[] = []
+          for (const move of moves) {
+            played.push(move.san)
+            flags.push(prefixes.has(played.join(' ')))
+          }
+          return flags
+        })(),
+        index: 0,
+        depth,
+      }
+      setGameReview(null)
+      setReviewing(true)
+      setReviewProgress({ done: 0, total: positions.length })
+      setEngineLines([])
+      groundRef.current?.setAutoShapes([])
+      setError('')
+      engineRef.current?.stop()
+      advanceReview()
+    } catch {
+      setError('This PGN could not be replayed from its starting position.')
+    }
+  }
+
+  useEffect(() => () => explorerAbortRef.current?.abort(), [])
+
+  useEffect(() => {
+    const engine = new ChessEngine()
+    engineRef.current = engine
+    const offReady = engine.onReady(() => {
+      setEngineStatus('Ready')
+      if (modeRef.current !== 'edit') {
+        engine.analyze(fenRef.current, depthRef.current, multiPvRef.current)
+      }
+    })
+    const offLines = engine.onLines((lines) => {
+      if (reviewSessionRef.current?.active) return
+      setEngineLines(lines)
+      const shapes = lines
+        .filter((line) => line.multipv < 3)
+        .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
+        .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+      groundRef.current?.setAutoShapes(shapes as never)
+    })
+    const offBest = engine.onBestMove((_move, lines) => {
+      const session = reviewSessionRef.current
+      if (session?.active) {
+        session.results[session.index] = lines.find((line) => line.multipv === 1) ?? null
+        session.index += 1
+        setReviewProgress({ done: session.index, total: session.positions.length })
+        advanceReview()
+      } else {
+        setEngineStatus('Ready')
+      }
+    })
+    const offError = engine.onError(() => {
+      if (reviewSessionRef.current) {
+        reviewSessionRef.current.active = false
+        reviewSessionRef.current = null
+        setReviewing(false)
+        setReviewProgress(null)
+        setError('The engine stopped during game review. Try again at a lower depth.')
+      }
+      setEngineStatus('Engine unavailable')
+    })
+    const startTimer = window.setTimeout(() => engine.start(), 180)
+    return () => {
+      window.clearTimeout(startTimer)
+      offReady()
+      offLines()
+      offBest()
+      offError()
+      engine.dispose()
+      engineRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const engine = engineRef.current
+    if (!engine) return
+    if (mode === 'edit') {
+      engine.stop()
+      setEngineLines([])
+      groundRef.current?.setAutoShapes([])
+      return
+    }
+
+    setEngineStatus('Analyzing')
+    setEngineLines([])
+    groundRef.current?.setAutoShapes([])
+    const timer = window.setTimeout(() => {
+      engine.analyze(game.fen(), depth, multiPv)
+    }, 240)
+    return () => window.clearTimeout(timer)
+  }, [gameFen, depth, multiPv, mode, game])
+
+  const gotoPly = (ply: number) => {
+    const nextPly = Math.max(0, Math.min(movesRef.current.length, ply))
+    const next = replay(rootFenRef.current, movesRef.current, nextPly)
+    cursorRef.current = nextPly
+    gameRef.current = next
+    setCursor(nextPly)
+    setGame(next)
+    setPendingPromotion(null)
+  }
+
+  const resetGame = () => {
+    cancelReview(false)
+    setGameReview(null)
+    setPgnHeaders({})
+    setPgnComments([])
+    const next = new Chess()
+    rootFenRef.current = START_FEN
+    movesRef.current = []
+    cursorRef.current = 0
+    gameRef.current = next
+    setRootFen(START_FEN)
+    setMoveHistory([])
+    setCursor(0)
+    setGame(next)
+    setPendingPromotion(null)
+    setError('')
+  }
+
+  const beginEdit = () => {
+    cancelReview(false)
+    const fen = game.fen()
+    editorFenRef.current = fen
+    setEditorFen(fen)
+    setMode('edit')
+    setPlaceMode(false)
+    setDeleteMode(false)
+    setError('')
+  }
+
+  const setEditorField = (index: number, value: string) => {
+    const fields = editorFenRef.current.trim().split(/\s+/)
+    while (fields.length < 6) fields.push('-')
+    fields[index] = value
+    const next = fields.slice(0, 6).join(' ')
+    editorFenRef.current = next
+    setEditorFen(next)
+  }
+
+  const loadEditorFen = () => {
+    try {
+      const fields = editorFen.trim().split(/\s+/)
+      if (fields.length < 4) throw new Error('FEN needs at least four fields')
+      groundRef.current?.set({ fen: editorFen } as never)
+      editorFenRef.current = editorFen
+      setError('')
+    } catch {
+      setError('That FEN could not be loaded.')
+    }
+  }
+
+  const clearEditorBoard = () => {
+    const blank = '8/8/8/8/8/8/8/8 w - - 0 1'
+    groundRef.current?.set({ fen: blank, lastMove: [] } as never)
+    editorFenRef.current = blank
+    setEditorFen(blank)
+    setDeleteMode(false)
+    setPlaceMode(false)
+    setError('')
+  }
+
+  const applyEditorPosition = () => {
+    try {
+      cancelReview(false)
+      setGameReview(null)
+      setPgnHeaders({})
+      setPgnComments([])
+      const next = new Chess(editorFen)
+      rootFenRef.current = editorFen
+      movesRef.current = []
+      cursorRef.current = 0
+      gameRef.current = next
+      setRootFen(editorFen)
+      setMoveHistory([])
+      setCursor(0)
+      setGame(next)
+      setMode('board')
+      setError('')
+    } catch {
+      setError('The board is editable, but this position is not valid for chess analysis. Check both kings and the FEN fields.')
+    }
+  }
+
+  const placeEditorPiece = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const rect = event.currentTarget.getBoundingClientRect()
+    const col = Math.max(0, Math.min(7, Math.floor(((event.clientX - rect.left) / rect.width) * 8)))
+    const row = Math.max(0, Math.min(7, Math.floor(((event.clientY - rect.top) / rect.height) * 8)))
+    const files = flipped ? 'hgfedcba' : 'abcdefgh'
+    const ranks = flipped ? '12345678' : '87654321'
+    const square = (files[col] + ranks[row]) as Square
+    const api = groundRef.current
+    if (!api) return
+
+    if (deleteMode) {
+      api.setPieces(new Map([[square, undefined]]) as never)
+    } else {
+      api.newPiece({
+        role: editorRole,
+        color: editorColor,
+      } as never, square as never)
+    }
+    saveEditorPlacement()
+  }
+
+  const importPgn = () => {
+    try {
+      cancelReview(false)
+      setGameReview(null)
+      const loaded = new Chess()
+      loaded.loadPgn(pgnText, { strict: false })
+      const headers = loaded.getHeaders()
+      const start = headers.FEN || START_FEN
+      setPgnHeaders(headers)
+      setPgnComments(loaded.getComments())
+      const history = loaded.history({ verbose: true })
+      rootFenRef.current = start
+      movesRef.current = history
+      cursorRef.current = history.length
+      gameRef.current = loaded
+      setRootFen(start)
+      setMoveHistory(history)
+      setCursor(history.length)
+      setGame(loaded)
+      setMode('pgn')
+      setPanelOpen(true)
+      setError('')
+    } catch {
+      setError('Could not read this PGN. Check its syntax and try again.')
+    }
+  }
+
+  const readPgnFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setPgnText(await file.text())
+    setError('')
+  }
+
+  const copyFen = async () => {
+    const value = mode === 'edit' ? editorFen : game.fen()
+    try {
+      await navigator.clipboard.writeText(value)
+      setError('')
+    } catch {
+      setError('Clipboard access is unavailable in this browser.')
+    }
+  }
+
+  const buildPgn = (annotated: boolean) => {
+    const output = new Chess(rootFen)
+    for (const [key, value] of Object.entries(pgnHeaders)) {
+      if (key !== 'SetUp' && key !== 'FEN') output.setHeader(key, value)
+    }
+    if (rootFen !== START_FEN) {
+      output.setHeader('SetUp', '1')
+      output.setHeader('FEN', rootFen)
+    }
+
+    const commentsByFen = new Map<string, string[]>()
+    for (const item of pgnComments) {
+      const comments = commentsByFen.get(item.fen) ?? []
+      comments.push(item.comment)
+      commentsByFen.set(item.fen, comments)
+    }
+
+    const moves = movesRef.current.slice()
+    for (let index = 0; index < moves.length; index += 1) {
+      const move = moves[index]
+      output.move({ from: move.from, to: move.to, promotion: move.promotion })
+      const comments = commentsByFen.get(output.fen())
+      const originalComment = comments?.shift()
+      const annotations: string[] = []
+      if (originalComment) annotations.push(originalComment)
+
+      const reviewMove = annotated ? gameReview?.moves[index] : undefined
+      if (reviewMove && reviewMove.grade !== 'Unrated') {
+        const loss = reviewMove.expectedPointsLoss
+        annotations.push(
+          'cheass ' + reviewMove.grade +
+          (loss === null ? '' : ' · EP loss ' + loss.toFixed(3))
+        )
+      }
+      const evaluation = annotated ? gameReview?.evaluations[index + 1] : undefined
+      if (evaluation !== undefined && evaluation !== null) {
+        annotations.push('eval ' + (evaluation > 0 ? '+' : '') + evaluation.toFixed(2))
+      }
+      if (annotations.length) output.setComment(annotations.join(' | '))
+    }
+
+    return output.pgn()
+  }
+
+  const copyPgn = async (annotated = false) => {
+    try {
+      await navigator.clipboard.writeText(buildPgn(annotated))
+      setError('')
+    } catch {
+      setError('Could not export this PGN.')
+    }
+  }
+
+  const handleMode = (next: Mode) => {
+    if (next === 'edit') beginEdit()
+    else {
+      setMode(next)
+      setError('')
+    }
+    setPanelOpen(next !== 'board' || !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
+  }
+
+  const movePairs = useMemo(() => {
+    const rows: { number: number; white?: Move; black?: Move; whitePly: number; blackPly: number }[] = []
+    for (let index = 0; index < moveHistory.length; index += 2) {
+      rows.push({
+        number: Math.floor(index / 2) + 1,
+        white: moveHistory[index],
+        black: moveHistory[index + 1],
+        whitePly: index + 1,
+        blackPly: index + 2,
+      })
+    }
+    return rows
+  }, [moveHistory])
+
+  const evaluationPoints = gameReview?.evaluations ?? []
+  const graphCoordinates = evaluationPoints.map((score, index) => {
+    const x = evaluationPoints.length <= 1 ? 0 : (index / (evaluationPoints.length - 1)) * 300
+    const bounded = Math.max(-5, Math.min(5, score ?? 0))
+    const y = 32 - bounded * 5.2
+    return x.toFixed(1) + ',' + y.toFixed(1)
+  }).join(' ')
+
+  const pvLines = engineLines.slice(0, multiPv)
+  const status = statusFor(game)
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <button className="brand" onClick={() => onExit ? onExit() : handleMode('board')} aria-label="Back to cheass">
+          cheass<span>.</span>
+        </button>
+        <nav className="mode-tabs" aria-label="Workspace">
+          {(['board', 'edit', 'pgn'] as Mode[]).map((item) => (
+            <button
+              key={item}
+              className={mode === item ? 'active' : ''}
+              onClick={() => handleMode(item)}
+            >
+              {item === 'board' ? 'Board' : item === 'edit' ? 'Edit' : 'PGN'}
+            </button>
+          ))}
+        </nav>
+        <div className="top-actions">
+          <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
+          <button title="Copy FEN" onClick={copyFen}>FEN</button>
+          <button title="Copy PGN" onClick={() => copyPgn()}>PGN</button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide tools' : 'Show tools'} aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>{panelOpen ? 'Hide' : 'Tools'}</button>
+        </div>
+      </header>
+
+      <section className={panelOpen ? "workspace" : "workspace panel-hidden"}>
+        <div className="board-zone">
+          <div className="eval-track" aria-label={'Evaluation ' + scoreText}>
+            <div className="eval-white" style={{ height: evalHeight + '%' }} />
+          </div>
+          <div className="board-frame">
+            <div className="chessboard" ref={boardRef} />
+            {mode === 'edit' && placeMode && (
+              <div
+                className="placement-overlay"
+                onPointerUp={placeEditorPiece}
+                aria-label="Tap a square to place the selected piece"
+              />
+            )}
+            {pendingPromotion && (
+              <div className="promotion-overlay">
+                <div className="promotion-card">
+                  <span>Promote pawn</span>
+                  <div className="promotion-options">
+                    {(['queen', 'rook', 'bishop', 'knight'] as EditorRole[]).map((role) => {
+                      const letter = ROLE_LETTERS[role]
+                      const glyph = GLYPHS[pendingPromotion.color === 'white' ? letter : letter.toLowerCase()]
+                      return (
+                        <button key={role} onClick={() => makeMove(pendingPromotion.from, pendingPromotion.to, letter.toLowerCase() as PieceSymbol)}>
+                          {glyph}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <aside className="side-panel">
+          <div className="panel-heading">
+            <div>
+              <span className="panel-title">{mode === 'edit' ? 'Position editor' : mode === 'pgn' ? 'Game review' : 'Analysis'}</span>
+              <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
+            </div>
+            <div className="panel-heading-actions">
+              {mode !== 'edit' && <button className={'panel-action' + (explorerOpen ? ' active' : '')} onClick={toggleExplorer}>Explorer</button>}
+              <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
+            </div>
+          </div>
+
+          {explorerOpen && mode !== 'edit' && (
+            <section className="explorer-panel">
+              <div className="explorer-heading">
+                <div>
+                  <span className="section-label">LICHESS DATABASE</span>
+                  <strong>{explorerData?.opening ? explorerData.opening.name : 'Opening Explorer'}</strong>
+                </div>
+                {explorerData && !explorerStale && <span className="explorer-sample">{formatGameCount(explorerData.white + explorerData.draws + explorerData.black)} games</span>}
+              </div>
+              {explorerLoading && <p className="muted explorer-message">Loading position statistics…</p>}
+              {explorerError && <p className="explorer-error">{explorerError}</p>}
+              {explorerData && !explorerStale && (() => {
+                const total = outcomePercentages(explorerData.white, explorerData.draws, explorerData.black)
+                const whiteToMove = game.turn() === 'w'
+                const currentWins = whiteToMove ? total.white : total.black
+                const currentLosses = whiteToMove ? total.black : total.white
+                return (
+                  <>
+                    <div className="explorer-results">
+                      <span>W {currentWins.toFixed(0)}%</span>
+                      <span>D {total.draws.toFixed(0)}%</span>
+                      <span>L {currentLosses.toFixed(0)}%</span>
+                    </div>
+                    <div className="explorer-bar">
+                      <i style={{ width: total.white + '%' }} />
+                      <i style={{ width: total.draws + '%' }} />
+                      <i style={{ width: total.black + '%' }} />
+                    </div>
+                    {explorerData.moves.length > 0 ? (
+                      <div className="explorer-moves">
+                        {explorerData.moves.slice(0, 8).map((move) => {
+                          const stats = outcomePercentages(move.white, move.draws, move.black)
+                          const wins = whiteToMove ? stats.white : stats.black
+                          const losses = whiteToMove ? stats.black : stats.white
+                          return (
+                            <div className="explorer-move" key={move.uci}>
+                              <strong>{move.san}</strong>
+                              <span>W {wins.toFixed(0)} · D {stats.draws.toFixed(0)} · L {losses.toFixed(0)}</span>
+                              <small>{formatGameCount(stats.total)} games</small>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : <p className="muted explorer-message">No recorded games for this position.</p>}
+                  </>
+                )
+              })()}
+              {explorerData && explorerStale && (
+                <div className="explorer-stale">
+                  <span>Position changed.</span>
+                  <button onClick={loadExplorer}>Update</button>
+                </div>
+              )}
+              {!explorerLoading && !explorerData && !explorerError && (
+                <p className="muted explorer-message">Load game statistics from Lichess. Internet connection required.</p>
+              )}
+            </section>
+          )}
+
+          {opening && mode !== 'edit' && (
+            <div className="opening-caption">
+              <span>{opening.eco}</span>
+              <strong>{opening.name}</strong>
+            </div>
+          )}
+
+          {mode === 'edit' ? (
+            <div className="panel-content">
+              <div className="editor-row editor-modes">
+                <button className={!placeMode ? 'selected' : ''} onClick={() => { setPlaceMode(false); setDeleteMode(false) }}>Move</button>
+                <button className={placeMode && !deleteMode ? 'selected' : ''} onClick={() => { setPlaceMode(true); setDeleteMode(false) }}>Place</button>
+                <button className={deleteMode ? 'selected danger' : ''} onClick={() => { setDeleteMode(true); setPlaceMode(true) }}>Erase</button>
+              </div>
+              <div className="editor-row color-row">
+                <span>Piece color</span>
+                <button className={editorColor === 'white' ? 'selected' : ''} onClick={() => setEditorColor('white')}>White</button>
+                <button className={editorColor === 'black' ? 'selected' : ''} onClick={() => setEditorColor('black')}>Black</button>
+              </div>
+              <div className="piece-palette">
+                {ROLES.map((role) => {
+                  const letter = ROLE_LETTERS[role]
+                  const glyph = GLYPHS[editorColor === 'white' ? letter : letter.toLowerCase()]
+                  return (
+                    <button
+                      key={role}
+                      className={!deleteMode && editorRole === role ? 'chosen' : ''}
+                      onClick={() => { setEditorRole(role); setDeleteMode(false); setPlaceMode(true) }}
+                      aria-label={role}
+                    >
+                      {glyph}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="muted hint">{placeMode ? (deleteMode ? 'Tap a square to remove its piece.' : 'Tap a square to place the selected piece.') : 'Drag pieces freely to rearrange the board.'}</p>
+
+              <label className="field-label">Side to move</label>
+              <select value={editorFen.split(/\s+/)[1] || 'w'} onChange={(event) => setEditorField(1, event.target.value)}>
+                <option value="w">White</option>
+                <option value="b">Black</option>
+              </select>
+
+              <div className="fen-grid">
+                <label>Castling rights<input value={editorFen.split(/\s+/)[2] || '-'} onChange={(event) => setEditorField(2, event.target.value || '-')} /></label>
+                <label>En passant<input value={editorFen.split(/\s+/)[3] || '-'} onChange={(event) => setEditorField(3, event.target.value || '-')} /></label>
+                <label>Halfmove<input type="number" min="0" value={editorFen.split(/\s+/)[4] || '0'} onChange={(event) => setEditorField(4, event.target.value || '0')} /></label>
+                <label>Fullmove<input type="number" min="1" value={editorFen.split(/\s+/)[5] || '1'} onChange={(event) => setEditorField(5, event.target.value || '1')} /></label>
+              </div>
+              <label className="field-label">FEN</label>
+              <textarea className="fen-input" value={editorFen} onChange={(event) => { editorFenRef.current = event.target.value; setEditorFen(event.target.value) }} rows={3} spellCheck={false} />
+              <div className="button-row">
+                <button className="secondary" onClick={loadEditorFen}>Load FEN</button>
+                <button className="secondary" onClick={clearEditorBoard}>Clear</button>
+                <button className="primary" onClick={applyEditorPosition}>Analyze</button>
+              </div>
+            </div>
+          ) : mode === 'pgn' ? (
+            <div className="panel-content">
+              <textarea
+                className="pgn-input"
+                value={pgnText}
+                onChange={(event) => setPgnText(event.target.value)}
+                placeholder={'[Event "Casual Game"]\n\n1. e4 e5 2. Nf3 Nc6'}
+                rows={5}
+                spellCheck={false}
+              />
+              <div className="button-row import-row">
+                <label className="file-button">
+                  Open PGN<input type="file" accept=".pgn,.txt,text/plain" onChange={readPgnFile} />
+                </label>
+                <button className="primary" onClick={importPgn}>Load game</button>
+              </div>
+              <div className="review-action-row">
+                <button className="review-action" onClick={reviewing ? () => cancelReview(true) : runReview}
+                  disabled={!reviewing && (moveHistory.length === 0 || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable')}>
+                  {reviewing ? 'Cancel review' : gameReview ? 'Review again' : 'Review game'}
+                </button>
+                {reviewProgress && <span>{reviewProgress.done}/{reviewProgress.total} positions</span>}
+              </div>
+              {gameReview && (
+                <>
+                <div className="evaluation-graph">
+                  <div className="section-label">EVALUATION</div>
+                  <svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="White-perspective evaluation over the game">
+                    <line x1="0" y1="32" x2="300" y2="32" />
+                    <polyline points={graphCoordinates} />
+                  </svg>
+                </div>
+                <div className="review-summary">
+                  <div><span>White</span><strong>{gameReview.whiteAccuracy === null ? '—' : gameReview.whiteAccuracy + '%'}</strong></div>
+                  <div><span>Black</span><strong>{gameReview.blackAccuracy === null ? '—' : gameReview.blackAccuracy + '%'}</strong></div>
+                  <small>EP-based estimate · {gameReview.analyzedMoves}/{gameReview.moves.length} moves rated · not Chess.com CAPS2</small>
+                </div>
+                <button className="annotated-export" onClick={() => copyPgn(true)}>Copy annotated PGN</button>
+                </>
+              )}
+              <div className="review-controls">
+                <button onClick={() => gotoPly(0)} disabled={reviewing || cursor === 0}>⇤</button>
+                <button onClick={() => gotoPly(cursor - 1)} disabled={reviewing || cursor === 0}>‹</button>
+                <span>{cursor} / {moveHistory.length}</span>
+                <button onClick={() => gotoPly(cursor + 1)} disabled={reviewing || cursor >= moveHistory.length}>›</button>
+                <button onClick={() => gotoPly(moveHistory.length)} disabled={reviewing || cursor >= moveHistory.length}>⇥</button>
+              </div>
+              <div className="move-list">
+                {movePairs.map((pair) => (
+                  <div className="move-row" key={pair.number}>
+                    <span className="move-number">{pair.number}.</span>
+                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
+                      {pair.white?.san ?? ''}
+                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                    </button>
+                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
+                      {pair.black?.san ?? ''}
+                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                    </button>
+                  </div>
+                ))}
+                {!movePairs.length && <p className="muted empty-state">Load a PGN to review every move.</p>}
+              </div>
+            </div>
+          ) : (
+            <div className="panel-content">
+              <div className="eval-summary">
+                <div className="eval-number">{scoreText}</div>
+                <div className="analysis-meta"><span>Depth {primaryLine?.depth ?? '—'} · {compactNodes(primaryLine?.nodes)} nodes</span><span>Stockfish 19 Lite</span></div>
+              </div>
+
+              <div className="analysis-controls">
+                <label>Depth <b>{depth}</b><input type="range" min="8" max="20" value={depth} onChange={(event) => setDepth(Number(event.target.value))} /></label>
+                <label>Lines<select value={multiPv} onChange={(event) => setMultiPv(Number(event.target.value))}><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+              </div>
+
+              <div className="best-lines">
+                <div className="section-label">ENGINE LINES</div>
+                {pvLines.map((line) => (
+                  <div className="pv-line" key={line.multipv}>
+                    <div className={line.multipv === 1 ? 'pv-score best' : 'pv-score'}>{scoreLabel(line, game.turn())}</div>
+                    <div className="pv-content">
+                      <span className="pv-tag">{line.multipv === 1 ? 'BEST' : 'ALT ' + line.multipv}</span>
+                      <p>{lineToSan(game.fen(), line.pv) || 'Calculating…'}</p>
+                    </div>
+                  </div>
+                ))}
+                {!pvLines.length && <p className="muted empty-state">{engineStatus === 'Engine unavailable' ? 'Engine could not start.' : 'Waiting for engine…'}</p>}
+              </div>
+
+              <div className="game-actions">
+                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0}>Undo</button>
+                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length}>Redo</button>
+                <button onClick={resetGame}>New game</button>
+              </div>
+
+              <div className="move-list board-moves">
+                <div className="section-label">MOVES <span>{moveHistory.length} PLIES</span></div>
+                {movePairs.map((pair) => (
+                  <div className="move-row" key={pair.number}>
+                    <span className="move-number">{pair.number}.</span>
+                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
+                      {pair.white?.san ?? ''}
+                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                    </button>
+                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
+                      {pair.black?.san ?? ''}
+                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                    </button>
+                  </div>
+                ))}
+                {!movePairs.length && <p className="muted empty-state">Make a move to begin.</p>}
+              </div>
+            </div>
+          )}
+
+          {error && <p className="error-message">{error}</p>}
+          <footer className="panel-footer">
+            <span>LOCAL ANALYSIS · NO ACCOUNT</span>
+            <a href="/LICENSE" target="_blank" rel="noreferrer">GPL-3.0 · NO WARRANTY</a>
+          </footer>
+        </aside>
+      </section>
+      <div className="portrait-note">For the full board, rotate your phone to landscape.</div>
+    </main>
+  )
+}

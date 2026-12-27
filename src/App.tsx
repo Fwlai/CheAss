@@ -234,7 +234,7 @@ const NAV_ITEMS: { id: Tab; label: string; icon: IconName }[] = [
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [activeTab, setActiveTab] = useState<Tab>('home')
-  const [returnTab, setReturnTab] = useState<Tab>('play')
+  const [returnTab, setReturnTab] = useState<Tab>('home')
   const [bots, setBots] = useState<BotProfile[]>(() => loadBotProfiles())
   const [selectedBot, setSelectedBot] = useState<BotProfile | null>(null)
 

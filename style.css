@@ -2124,3 +2124,12 @@ select, input, textarea {
   .settings-controls select,.settings-controls input[type="range"] { width:100%; }
   .settings-account { align-items:flex-start; }
 }
+
+
+
+.tools-export-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin:4px 0 10px; }
+.tools-export-actions button { min-height:36px; border:1px solid #394638; border-radius:6px; background:#202920; color:#dce7d4; font-size:10px; font-weight:650; }
+.tools-export-actions button:active { background:#2b3829; }
+.panel-heading-actions { display:flex; align-items:center; gap:8px; }
+.explorer-trigger { min-height:28px; padding:0 8px; border:1px solid #394638; border-radius:6px; background:#202920; color:#aebda3; font-size:9px; font-weight:650; white-space:nowrap; }
+.explorer-trigger.active { border-color:#647a55; background:#2a3828; color:#dce8d2; }

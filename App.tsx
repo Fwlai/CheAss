@@ -106,7 +106,7 @@ function terminalWdl(game: Chess): [number, number, number] | null {
 
 function gradeCode(grade: MoveGrade) {
   const codes: Record<MoveGrade, string> = {
-    Best: 'B', Excellent: '!', Good: 'G',
+    Best: '✓', Excellent: '!', Good: '',
     Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—', Book: 'BK', 'Missed Win': 'MW',
   }
   return codes[grade]

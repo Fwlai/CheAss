@@ -406,10 +406,6 @@ export default function App() {
   const consumePremove = (position: Chess, opponentMove: Move) => {
     const queue = premoveQueueRef.current
     if (!premoveEnabledRef.current || !queue.length || opponentMove.color === premoveColorRef.current) return false
-    if (opponentMove.captured || position.isCheck()) {
-      clearPremoveQueue()
-      return false
-    }
     const first = queue[0]
     try {
       new Chess(position.fen()).move({ from: first.from as Square, to: first.to as Square, promotion: first.promotion ?? 'q' })

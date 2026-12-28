@@ -1428,7 +1428,7 @@ export default function App() {
             <small>Approximate game-only rating estimate, not an official rating.</small>
           </div>
           <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Your queued premoves</span><span><i className="legend-dot grey" /> Best move not played</span></div>
-          <p>Queue up to five moves for one side while the opponent is to move. They execute in order on your turns. A capture, check, or illegal queued move cancels the remaining queue.</p>
+          <p>With Auto Play enabled, queue up to five moves for your side while the opponent is thinking. They execute in order on your turns, even after an unexpected reply, as long as each move remains legal.</p>
         </div>}
       </header>
 
@@ -1527,7 +1527,7 @@ export default function App() {
             <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
             <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
             <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
-            <button className={'premove-action' + (premoveEnabled ? ' active' : '')} title="Queue multiple moves for one side" aria-pressed={premoveEnabled} onClick={() => {
+            <button className={'premove-action' + (premoveEnabled ? ' active' : '')} title="Queue up to five moves while Auto Play is thinking" aria-pressed={premoveEnabled} onClick={() => {
               const next = !premoveEnabledRef.current
               if (next) premoveColorRef.current = humanColorRef.current ?? gameRef.current.turn()
               else clearPremoveQueue()

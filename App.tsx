@@ -1033,9 +1033,6 @@ export default function App() {
       setPgnHeaders({})
       setPgnComments([])
       const next = new Chess(editorFen)
-      setLiveMoveGrades([])
-      pendingLiveReviewRef.current = null
-      engineLinesRef.current = []
       rootFenRef.current = editorFen
       movesRef.current = []
       cursorRef.current = 0

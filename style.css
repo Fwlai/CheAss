@@ -1360,3 +1360,171 @@ select, input, textarea {
     width: min(calc(100dvh - 190px), calc(100vw - 360px));
   }
 }
+
+
+/* Analysis workspace refinement: coordinates sit outside the exact 8x8 board. */
+.analysis-shell .board-coordinate-wrap {
+  flex: none;
+  display: grid;
+  grid-template-columns: 16px auto;
+  grid-template-rows: 16px auto;
+  width: fit-content;
+  max-width: 100%;
+  align-items: stretch;
+}
+.analysis-shell .file-coordinates {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: center;
+  color: #879582;
+  font-size: 9px;
+  font-weight: 650;
+  text-align: center;
+  letter-spacing: .3px;
+  user-select: none;
+}
+.analysis-shell .rank-coordinates {
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  color: #879582;
+  font-size: 9px;
+  font-weight: 650;
+  user-select: none;
+}
+.analysis-shell .board-coordinate-wrap .board-frame {
+  grid-column: 2;
+  grid-row: 2;
+  width: min(calc(100dvh - 86px), calc(100vw - 360px));
+  max-width: none;
+}
+.analysis-shell .eval-track {
+  align-self: end;
+}
+.analysis-shell .cg-wrap coords { display: none !important; }
+.analysis-shell .previous-overlay { z-index: 4; }
+.analysis-shell .previous-overlay span {
+  background: #e8cf5833;
+  box-shadow: inset 0 0 0 1.5px #e8cf5877;
+}
+.analysis-shell .next-overlay { z-index: 5; }
+.analysis-shell .next-overlay span {
+  background: #e8cf5866;
+  box-shadow: inset 0 0 0 2px #e8cf58b0;
+}
+.analysis-shell .panel-board-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #171d17;
+}
+.analysis-shell .panel-board-actions button {
+  min-width: 0;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #354034;
+  border-radius: 8px;
+  background: #222a22;
+  color: #cbd8c2;
+}
+.analysis-shell .panel-board-actions button:disabled {
+  opacity: .32;
+}
+.analysis-shell .panel-board-actions button:active {
+  background: #354431;
+  border-color: #708565;
+}
+.analysis-shell .panel-board-actions .board-action-icon {
+  width: 21px;
+  height: 21px;
+}
+.analysis-shell .tools-live-stats {
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid #354034;
+  border-radius: 8px;
+  background: #171d17;
+}
+.analysis-shell .tools-live-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: #8e9a87;
+  font-size: 8px;
+  letter-spacing: .9px;
+  font-weight: 750;
+}
+.analysis-shell .tools-live-heading span {
+  color: #71806d;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.analysis-shell .tools-live-player {
+  min-height: 31px;
+  display: grid;
+  grid-template-columns: 42px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px solid #2a3328;
+  color: #9eaa98;
+  font-size: 9px;
+}
+.analysis-shell .tools-live-player strong {
+  color: #d7e1d0;
+  font-size: 10px;
+}
+.analysis-shell .tools-live-player b {
+  color: #c5d8b7;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-shell .tools-live-stats > small {
+  display: block;
+  margin-top: 6px;
+  color: #74816f;
+  font-size: 8px;
+  line-height: 1.35;
+}
+.analysis-shell .analysis-tools-popover {
+  max-height: min(78dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-coordinate-wrap .board-frame {
+    width: min(calc(100dvh - 88px), calc(100vw - 263px));
+  }
+  .analysis-shell .board-coordinate-wrap {
+    grid-template-columns: 14px auto;
+    grid-template-rows: 14px auto;
+  }
+  .analysis-shell .file-coordinates,
+  .analysis-shell .rank-coordinates { font-size: 8px; }
+  .analysis-shell .panel-board-actions { gap: 6px; padding: 7px 8px; }
+  .analysis-shell .panel-board-actions button { height: 36px; }
+}
+@media (orientation: portrait) {
+  .analysis-shell .board-coordinate-wrap .board-frame {
+    width: min(calc(88vw - 16px), calc(100dvh - 260px));
+  }
+  .analysis-shell .board-coordinate-wrap {
+    grid-template-columns: 16px auto;
+    grid-template-rows: 16px auto;
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  .analysis-shell .board-coordinate-wrap .board-frame {
+    width: min(calc(100dvh - 76px), calc(100vw - 360px));
+  }
+  .analysis-shell .panel-board-actions button { height: 34px; }
+}

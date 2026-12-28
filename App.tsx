@@ -153,7 +153,7 @@ export default function App() {
   const [autoElo, setAutoElo] = useState(1200)
   const [botThinking, setBotThinking] = useState(false)
   const [threatSquares, setThreatSquares] = useState<string[]>([])
-  const [multiPv, setMultiPv] = useState(1)
+  const [multiPv, setMultiPv] = useState(2)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
   const [pgnText, setPgnText] = useState('')
@@ -288,7 +288,7 @@ export default function App() {
       : 50 + primaryLine.score * (game.turn() === 'b' ? -1 : 1) * 9
     : 50
   const evalHeight = Math.max(2, Math.min(98, whiteScore))
-  const scoreText = scoreLabel(primaryLine, game.turn())
+  const scoreText = scoreLabel(primaryLine, 'w')
   const explorerMoves = moveHistory.slice(0, cursor).map((move) => move.from + move.to + (move.promotion ?? ''))
   const currentExplorerKey = explorerKey(rootFen, explorerMoves)
   const explorerStale = explorerDataKey !== currentExplorerKey

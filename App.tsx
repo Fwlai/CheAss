@@ -80,10 +80,25 @@ function scoreLabel(line: EngineLine | undefined, turn: 'w' | 'b') {
   return (score > 0 ? '+' : '') + score.toFixed(2)
 }
 
-function engineArrow(line: EngineLine, brush: 'blue' | 'red') {
+function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGrey') {
   const uci = line.pv[0]
   if (!uci || uci.length < 4) return null
   return { orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush }
+}
+
+function threatenedSquares(game: Chess) {
+  const threats: { orig: string; brush: 'red' }[] = []
+  const sideToMove = game.turn()
+  for (const row of game.board()) {
+    for (const piece of row) {
+      if (!piece || piece.color !== sideToMove) continue
+      const square = (piece as { square?: string }).square
+      if (square && game.attackers(square as Square, sideToMove === 'w' ? 'b' : 'w').length) {
+        threats.push({ orig: square, brush: 'red' })
+      }
+    }
+  }
+  return threats
 }
 
 function terminalWdl(game: Chess): [number, number, number] | null {
@@ -171,6 +186,9 @@ export default function App() {
   const autoPlayRef = useRef(autoPlay)
   const autoEloRef = useRef(autoElo)
   const botThinkingRef = useRef(false)
+  const mainShapesRef = useRef<unknown[]>([])
+  const botArrowRef = useRef<unknown | null>(null)
+  const lastBotMoveRef = useRef<{ from: string; to: string } | null>(null)
   const gameRef = useRef(game)
   const rootFenRef = useRef(rootFen)
   const movesRef = useRef(moveHistory)
@@ -630,7 +648,12 @@ export default function App() {
         .filter((line) => line.multipv < 3)
         .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
         .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-      groundRef.current?.setAutoShapes(shapes as never)
+      mainShapesRef.current = [...shapes, ...threatenedSquares(gameRef.current)]
+      groundRef.current?.setAutoShapes([
+        ...mainShapesRef.current,
+        ...(botArrowRef.current ? [botArrowRef.current] : []),
+        ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
+      ] as never)
     })
     const offBest = engine.onBestMove((_move, lines) => {
       const session = reviewSessionRef.current
@@ -675,6 +698,15 @@ export default function App() {
     const opponent = new ChessEngine()
     botEngineRef.current = opponent
     const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
+    const offBotLines = opponent.onLines((lines) => {
+      const best = lines.find((line) => line.multipv === 1)
+      botArrowRef.current = best ? engineArrow(best, 'green') : null
+      groundRef.current?.setAutoShapes([
+        ...mainShapesRef.current,
+        ...(botArrowRef.current ? [botArrowRef.current] : []),
+        ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
+      ] as never)
+    })
     const offBest = opponent.onBestMove((uci) => {
       botThinkingRef.current = false
       setBotThinking(false)
@@ -695,7 +727,15 @@ export default function App() {
         setMoveHistory(history)
         setCursor(history.length)
         setGame(next)
-        setLastBotMove({ from: move.from, to: move.to })
+        const actual = { from: move.from, to: move.to }
+        lastBotMoveRef.current = actual
+        setLastBotMove(actual)
+        groundRef.current?.setAutoShapes([
+          ...mainShapesRef.current,
+          ...(botArrowRef.current ? [botArrowRef.current] : []),
+          { orig: move.from, dest: move.to, brush: 'paleGrey' },
+          ...threatenedSquares(next),
+        ] as never)
       } catch {
         setError('The opponent engine returned an illegal move. Restart the position and try again.')
       }
@@ -708,9 +748,11 @@ export default function App() {
     opponent.start()
     return () => {
       offReady()
+      offBotLines()
       offBest()
       offError()
       opponent.dispose()
+      botArrowRef.current = null
       botEngineRef.current = null
       botThinkingRef.current = false
     }
@@ -767,6 +809,8 @@ export default function App() {
     botThinkingRef.current = false
     setBotThinking(false)
     setLastBotMove(null)
+    lastBotMoveRef.current = null
+    botArrowRef.current = null
     setError('')
   }
 

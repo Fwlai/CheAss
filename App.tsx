@@ -136,6 +136,11 @@ export default function App() {
   const [cursor, setCursor] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [depth, setDepth] = useState(14)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [autoPlay, setAutoPlay] = useState(false)
+  const [autoElo, setAutoElo] = useState(1200)
+  const [botThinking, setBotThinking] = useState(false)
+  const [lastBotMove, setLastBotMove] = useState<{ from: string; to: string } | null>(null)
   const [multiPv, setMultiPv] = useState(1)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
@@ -162,6 +167,10 @@ export default function App() {
   const boardRef = useRef<HTMLDivElement>(null)
   const groundRef = useRef<ReturnType<typeof Chessground> | null>(null)
   const engineRef = useRef<ChessEngine | null>(null)
+  const botEngineRef = useRef<ChessEngine | null>(null)
+  const autoPlayRef = useRef(autoPlay)
+  const autoEloRef = useRef(autoElo)
+  const botThinkingRef = useRef(false)
   const gameRef = useRef(game)
   const rootFenRef = useRef(rootFen)
   const movesRef = useRef(moveHistory)
@@ -234,6 +243,9 @@ export default function App() {
   movesRef.current = moveHistory
   cursorRef.current = cursor
   modeRef.current = mode
+  autoPlayRef.current = autoPlay
+  autoEloRef.current = autoElo
+  botThinkingRef.current = botThinking
   flippedRef.current = flipped
 
   useEffect(() => {
@@ -304,12 +316,19 @@ export default function App() {
       setGame(next)
       setPendingPromotion(null)
       setError('')
+      setLastBotMove(null)
+      if (autoPlayRef.current && !next.isGameOver()) {
+        botThinkingRef.current = true
+        setBotThinking(true)
+        botEngineRef.current?.analyze(next.fen(), 18, 1)
+      }
     } catch {
       groundRef.current?.set({ fen: current.fen(), lastMove: [] } as never)
     }
   }, [])
 
   onGroundMoveRef.current = (from, to) => {
+    if (botThinkingRef.current) return
     if (modeRef.current === 'edit') {
       saveEditorPlacement()
       return
@@ -647,6 +666,61 @@ export default function App() {
   }, [page])
 
   useEffect(() => {
+    if (page !== 'analysis' || !autoPlay) {
+      botEngineRef.current?.stop()
+      botThinkingRef.current = false
+      setBotThinking(false)
+      return
+    }
+    const opponent = new ChessEngine()
+    botEngineRef.current = opponent
+    const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
+    const offBest = opponent.onBestMove((uci) => {
+      botThinkingRef.current = false
+      setBotThinking(false)
+      if (!uci || uci === '(none)') return
+      const current = gameRef.current
+      const next = new Chess(current.fen())
+      try {
+        const move = next.move({
+          from: uci.slice(0, 2) as Square,
+          to: uci.slice(2, 4) as Square,
+          ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
+        })
+        const history = movesRef.current.slice(0, cursorRef.current)
+        history.push(move)
+        movesRef.current = history
+        cursorRef.current = history.length
+        gameRef.current = next
+        setMoveHistory(history)
+        setCursor(history.length)
+        setGame(next)
+        setLastBotMove({ from: move.from, to: move.to })
+      } catch {
+        setError('The opponent engine returned an illegal move. Restart the position and try again.')
+      }
+    })
+    const offError = opponent.onError(() => {
+      botThinkingRef.current = false
+      setBotThinking(false)
+      setError('The Auto Play engine could not start.')
+    })
+    opponent.start()
+    return () => {
+      offReady()
+      offBest()
+      offError()
+      opponent.dispose()
+      botEngineRef.current = null
+      botThinkingRef.current = false
+    }
+  }, [page, autoPlay])
+
+  useEffect(() => {
+    if (page === 'analysis' && autoPlay) botEngineRef.current?.setStrength(autoElo)
+  }, [autoElo, autoPlay, page])
+
+  useEffect(() => {
     const engine = engineRef.current
     if (!engine) return
     if (mode === 'edit') {
@@ -690,6 +764,9 @@ export default function App() {
     setCursor(0)
     setGame(next)
     setPendingPromotion(null)
+    botThinkingRef.current = false
+    setBotThinking(false)
+    setLastBotMove(null)
     setError('')
   }
 
@@ -1028,7 +1105,22 @@ export default function App() {
         </nav>
         <div className="top-actions">
           <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
-          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>▤</button>
+          <button className={toolsOpen ? 'panel-toggle active' : 'panel-toggle'} title="Tools" aria-label="Tools" onClick={() => setToolsOpen((value) => !value)}>Tools</button>
+          <button title="Fullscreen" aria-label="Fullscreen" onClick={async () => {
+            try {
+              if (document.fullscreenElement) await document.exitFullscreen()
+              else await document.querySelector('.analysis-shell')?.requestFullscreen()
+            } catch { setError('Fullscreen is not supported by this browser.') }
+          }}>⛶</button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" onClick={() => setPanelOpen((value) => !value)}>▤</button>
+        </div>
+        {toolsOpen && <div className="analysis-tools-popover">
+          <div className="tools-title">Analysis tools</div>
+          <label className="tools-toggle"><input type="checkbox" checked={autoPlay} onChange={(event) => setAutoPlay(event.target.checked)} /> Auto Play</label>
+          <label className="tools-elo">Opponent strength <strong>{autoElo} ELO</strong>
+            <input type="range" min="100" max="3000" step="50" value={autoElo} onChange={(event) => setAutoElo(Number(event.target.value))} />
+          </label>
+          <p>Approximate playing strength. This is not an exact online rating.</p>
         </div>
       </header>
 
@@ -1037,6 +1129,7 @@ export default function App() {
         <div className="board-zone">
           <div className="eval-track" aria-label={'Evaluation ' + scoreText}>
             <div className="eval-white" style={{ height: evalHeight + '%' }} />
+            <span className="eval-label">{scoreText}</span>
           </div>
           <div className="board-frame">
             <div className="chessboard" ref={boardRef} />
@@ -1065,6 +1158,12 @@ export default function App() {
                 </div>
               </div>
             )}
+          </div>
+          <div className="board-quick-controls" aria-label="Board controls">
+            <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}>↶</button>
+            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}>↷</button>
+            <button title="Restart" aria-label="Restart" onClick={resetGame}>⟲</button>
+            <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
           </div>
         </div>
 
@@ -1286,10 +1385,11 @@ export default function App() {
               </div>
 
               <div className="game-actions">
-                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0}>Undo</button>
-                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length}>Redo</button>
-                <button onClick={resetGame}>New game</button>
+                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0 || botThinking}>Undo</button>
+                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length || botThinking}>Redo</button>
+                <button onClick={resetGame}>Restart</button>
               </div>
+              {autoPlay && <div className="autoplay-status">{botThinking ? 'Opponent is thinking…' : 'Auto Play enabled'} · {autoElo} ELO</div>}
 
               <div className="move-list board-moves">
                 <div className="section-label">MOVES <span>{moveHistory.length} PLIES</span></div>

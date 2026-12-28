@@ -68,10 +68,10 @@ export class ChessEngine {
     }
     if (line === 'readyok') {
       this.ready = true
-      this.readyListeners.forEach((listener) => listener())
       const queued = this.pendingSearch
       this.pendingSearch = null
       if (queued) this.beginSearch(queued)
+      this.readyListeners.forEach((listener) => listener())
       return
     }
     if (line.startsWith('info ')) {

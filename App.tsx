@@ -578,7 +578,7 @@ export default function App() {
     }
   }
 
-  const runReview = () => {
+  const runReview = (reviewDepth = depth) => {
     const moves = movesRef.current.slice()
     if (!moves.length || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
 
@@ -618,7 +618,7 @@ export default function App() {
           return flags
         })(),
         index: 0,
-        depth,
+        depth: reviewDepth,
       }
       setGameReview(null)
       setReviewing(true)
@@ -632,6 +632,12 @@ export default function App() {
       setError('This PGN could not be replayed from its starting position.')
     }
   }
+
+  useEffect(() => {
+    if (page !== 'analysis' || mode !== 'board' || cursor !== moveHistory.length || moveHistory.length === 0) return
+    if (engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
+    runReview(Math.min(depth, 10))
+  }, [moveHistory, cursor, mode, page])
 
   useEffect(() => () => explorerAbortRef.current?.abort(), [])
 
@@ -652,7 +658,7 @@ export default function App() {
         .filter((line) => line.multipv < 3)
         .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
         .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-      mainShapesRef.current = [...shapes, ...threatenedSquares(gameRef.current)]
+      mainShapesRef.current = shapes
       groundRef.current?.setAutoShapes([
         ...mainShapesRef.current,
         ...(botArrowRef.current ? [botArrowRef.current] : []),
@@ -738,7 +744,6 @@ export default function App() {
           ...mainShapesRef.current,
           ...(botArrowRef.current ? [botArrowRef.current] : []),
           { orig: move.from, dest: move.to, brush: 'paleGrey' },
-          ...threatenedSquares(next),
         ] as never)
       } catch {
         setError('The opponent engine returned an illegal move. Restart the position and try again.')
@@ -763,8 +768,8 @@ export default function App() {
   }, [page, autoPlay])
 
   useEffect(() => {
-    if (page === 'analysis' && autoPlay) botEngineRef.current?.setStrength(autoElo)
-  }, [autoElo, autoPlay, page])
+    if (page === 'analysis' && autoPlay && !botThinking) botEngineRef.current?.setStrength(autoElo)
+  }, [autoElo, autoPlay, botThinking, page])
 
   useEffect(() => {
     const engine = engineRef.current

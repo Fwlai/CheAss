@@ -68,6 +68,9 @@ export class ChessEngine {
     if (line === 'readyok') {
       this.ready = true
       this.readyListeners.forEach((listener) => listener())
+      const queued = this.pendingSearch
+      this.pendingSearch = null
+      if (queued) this.beginSearch(queued)
       return
     }
     if (line.startsWith('info ')) {
@@ -169,8 +172,12 @@ export class ChessEngine {
   }
 
   analyze(fen: string, depth = 14, multiPv = 2) {
-    if (!this.worker || !this.ready) return
+    if (!this.worker) return
     const request = { fen, depth, multiPv }
+    if (!this.ready) {
+      this.pendingSearch = request
+      return
+    }
     if (this.searching) {
       this.pendingSearch = request
       if (!this.stopping) {

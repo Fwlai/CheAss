@@ -350,28 +350,34 @@ export default function App() {
     let active = true
     void (async () => {
       const localGames = readLocalSavedGames()
+      let unsyncedLocalGames: SavedGame[] = []
       if (localGames.length) {
         const { data: existing, error: existingError } = await supabase.from('saved_games').select('pgn')
         if (!active) return
-        if (!existingError) {
+        if (existingError) {
+          unsyncedLocalGames = localGames
+        } else {
           const known = new Set((existing ?? []).map((item) => item.pgn))
           const pending = localGames.filter((item) => !known.has(item.pgn))
           if (pending.length) {
             const { error: syncError } = await supabase.from('saved_games').insert(pending.map((item) => ({ user_id: authUser.id, title: item.title, pgn: item.pgn })))
-            if (!syncError) { try { localStorage.removeItem('cheass:saved-games:v1') } catch { /* local copy can remain */ } }
+            if (syncError) unsyncedLocalGames = pending
+            else { try { localStorage.removeItem('cheass:saved-games:v1') } catch { /* local copy can remain */ } }
           } else {
             try { localStorage.removeItem('cheass:saved-games:v1') } catch { /* local copy can remain */ }
           }
         }
       }
       const { data, error: loadError } = await supabase.from('saved_games').select('id,title,pgn,created_at').order('created_at', { ascending: false })
-      if (!active || loadError || !data) return
+      if (!active) return
+      if (loadError || !data) { if (unsyncedLocalGames.length) setSavedGames(unsyncedLocalGames); return }
       const rows: SavedGame[] = data.map((item) => {
         let moveCount = 0
         try { const parsed = new Chess(); parsed.loadPgn(item.pgn); moveCount = parsed.history().length } catch { /* keep malformed legacy entries visible */ }
         return { id: item.id, title: item.title, pgn: item.pgn, created_at: item.created_at, moveCount }
       })
-      setSavedGames(rows)
+      const cloudPgns = new Set(rows.map((item) => item.pgn))
+      setSavedGames([...rows, ...unsyncedLocalGames.filter((item) => !cloudPgns.has(item.pgn))])
     })()
     return () => { active = false }
   }, [authUser?.id])

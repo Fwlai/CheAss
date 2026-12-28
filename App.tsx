@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
-import { buildGameReview, type GameReview, type MoveGrade } from './lib/review'
+import { buildGameReview, classifyExpectedPointsLoss, type GameReview, type MoveGrade, type MoveReview } from './lib/review'
 import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePercentages, type ExplorerData } from './lib/explorer'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
@@ -16,6 +16,7 @@ type OpeningInfo = { eco: string; name: string }
 type OpeningRow = [string, string, string]
 type ReviewPosition = { fen: string; turn: 'w' | 'b'; terminalWdl: [number, number, number] | null }
 type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; bookFlags: boolean[]; index: number; depth: number }
+type PendingLiveReview = { ply: number; move: Move; afterFen: string; beforeLine: EngineLine }
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const GLYPHS: Record<string, string> = {
@@ -88,14 +89,38 @@ function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGr
 
 function threatenedSquares(game: Chess) {
   const threats: string[] = []
-  const sideToMove = game.turn()
   const files = 'abcdefgh'
   game.board().forEach((row, rowIndex) => row.forEach((piece, fileIndex) => {
-    if (!piece || piece.color !== sideToMove) return
+    if (!piece || piece.type === 'k') return
     const square = (files[fileIndex] + (8 - rowIndex)) as Square
-    if (game.attackers(square, sideToMove === 'w' ? 'b' : 'w').length) threats.push(square)
+    const attackers = game.attackers(square, piece.color === 'w' ? 'b' : 'w').length
+    const defenders = game.attackers(square, piece.color).length
+    if (attackers > defenders) threats.push(square)
   }))
   return threats
+}
+
+function expectedPoints(line: EngineLine, result: 'win' | 'loss') {
+  if (!line.wdl) return null
+  const [win, draw, loss] = line.wdl
+  return (result === 'win' ? win : loss) / 1000 + draw / 2000
+}
+
+function accuracyFromMoves(moves: (MoveReview | null)[], color: 'w' | 'b') {
+  const losses = moves.filter((move) => move?.color === color && move.expectedPointsLoss !== null).map((move) => move!.expectedPointsLoss as number)
+  if (!losses.length) return null
+  return Math.round(Math.max(0, Math.min(1, 1 - losses.reduce((sum, loss) => sum + loss, 0) / losses.length)) * 100)
+}
+
+function estimateGameElo(accuracy: number | null) {
+  if (accuracy === null) return null
+  const anchors = [[0, 100], [40, 400], [50, 600], [60, 850], [70, 1150], [80, 1550], [90, 2050], [95, 2350], [98, 2650], [100, 2850]]
+  for (let index = 1; index < anchors.length; index += 1) {
+    const [lowAccuracy, lowElo] = anchors[index - 1]
+    const [highAccuracy, highElo] = anchors[index]
+    if (accuracy <= highAccuracy) return Math.round(lowElo + (accuracy - lowAccuracy) / (highAccuracy - lowAccuracy) * (highElo - lowElo))
+  }
+  return 2850
 }
 
 function terminalWdl(game: Chess): [number, number, number] | null {
@@ -195,6 +220,7 @@ export default function App() {
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null)
   const [opening, setOpening] = useState<OpeningInfo | null>(null)
   const [gameReview, setGameReview] = useState<GameReview | null>(null)
+  const [liveMoveGrades, setLiveMoveGrades] = useState<(MoveReview | null)[]>([])
   const [reviewing, setReviewing] = useState(false)
   const [reviewProgress, setReviewProgress] = useState<{ done: number; total: number } | null>(null)
   const [explorerOpen, setExplorerOpen] = useState(false)
@@ -213,6 +239,8 @@ export default function App() {
   const boardRef = useRef<HTMLDivElement>(null)
   const groundRef = useRef<ReturnType<typeof Chessground> | null>(null)
   const engineRef = useRef<ChessEngine | null>(null)
+  const engineLinesRef = useRef<EngineLine[]>([])
+  const pendingLiveReviewRef = useRef<PendingLiveReview | null>(null)
   const botEngineRef = useRef<ChessEngine | null>(null)
   const autoPlayRef = useRef(autoPlay)
   const autoEloRef = useRef(autoElo)
@@ -386,10 +414,21 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
+      const beforeLine = engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
       humanColorRef.current = move.color
       botSuggestionModeRef.current = false
       const nextHistory = movesRef.current.slice(0, cursorRef.current)
       nextHistory.push(move)
+      const movePly = nextHistory.length
+      const isBook = rootFenRef.current === START_FEN && Boolean(openingsRef.current?.has(nextHistory.map((item) => item.san).join(' ')))
+      pendingLiveReviewRef.current = !isBook && beforeLine
+        ? { ply: movePly, move, afterFen: next.fen(), beforeLine }
+        : null
+      setLiveMoveGrades((previous) => {
+        const nextGrades = previous.slice(0, movePly - 1)
+        nextGrades.push(isBook ? { ply: movePly, color: move.color, grade: 'Book', expectedPointsLoss: null } : null)
+        return nextGrades
+      })
       movesRef.current = nextHistory
       cursorRef.current = nextHistory.length
       gameRef.current = next
@@ -439,7 +478,7 @@ export default function App() {
     const api = Chessground(element, {
       fen: initial.fen(),
       orientation: flippedRef.current ? 'black' : 'white',
-      coordinates: true,
+      coordinates: false,
       animation: { enabled: true, duration: 130 },
       highlight: { lastMove: true, check: true },
       movable: {
@@ -705,12 +744,6 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    if (page !== 'analysis' || mode !== 'board' || cursor !== moveHistory.length || moveHistory.length === 0) return
-    if (engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
-    runReview(Math.min(depth, 10))
-  }, [moveHistory, cursor, mode, page, engineStatus, depth])
-
   useEffect(() => () => explorerAbortRef.current?.abort(), [])
 
   useEffect(() => {
@@ -720,14 +753,41 @@ export default function App() {
     const offReady = engine.onReady(() => {
       setEngineStatus('Ready')
       if (modeRef.current !== 'edit') {
+        engineLinesRef.current = []
         engine.analyze(fenRef.current, depthRef.current, multiPvRef.current)
       }
     })
-    const offLines = engine.onLines((lines) => {
-      if (reviewSessionRef.current?.active) return
+    const commitLiveGrade = (searchedFen: string, lines: EngineLine[]) => {
+      const pending = pendingLiveReviewRef.current
+      if (!pending || pending.afterFen !== searchedFen) return
+      const afterLine = lines.find((line) => line.multipv === 1) ?? lines[0]
+      if (!afterLine || afterLine.depth < 6) return
+      const bestExpected = expectedPoints(pending.beforeLine, 'win')
+      const actualExpected = expectedPoints(afterLine, 'loss')
+      if (bestExpected === null || actualExpected === null) return
+      const loss = Math.max(0, Math.min(1, bestExpected - actualExpected))
+      const afterPosition = new Chess(pending.afterFen)
+      const canCapture = pending.move.piece !== 'p' && pending.move.piece !== 'k'
+        && afterPosition.moves({ verbose: true }).some((reply) => reply.to === pending.move.to && Boolean(reply.captured))
+      const playedUci = pending.move.from + pending.move.to + (pending.move.promotion ?? '')
+      const engineDeclines = Boolean(afterLine.pv[0]) && afterLine.pv[0].slice(2, 4) !== pending.move.to
+      const brilliant = pending.beforeLine.pv[0] === playedUci && loss < 0.003 && canCapture && engineDeclines
+      const grade = brilliant ? 'Brilliant' : classifyExpectedPointsLoss(loss)
+      const review: MoveReview = { ply: pending.ply, color: pending.move.color, grade, expectedPointsLoss: loss }
+      setLiveMoveGrades((previous) => {
+        const next = [...previous]
+        next[pending.ply - 1] = review
+        return next
+      })
+      pendingLiveReviewRef.current = null
+    }
+    const offLines = engine.onLines((lines, searchedFen) => {
+      if (reviewSessionRef.current?.active || searchedFen !== gameRef.current.fen()) return
+      engineLinesRef.current = lines
       setEngineLines(lines)
+      commitLiveGrade(searchedFen, lines)
     })
-    const offBest = engine.onBestMove((_move, lines) => {
+    const offBest = engine.onBestMove((_move, lines, searchedFen) => {
       const session = reviewSessionRef.current
       if (session?.active) {
         session.results[session.index] = lines.find((line) => line.multipv === 1) ?? null
@@ -735,6 +795,7 @@ export default function App() {
         setReviewProgress({ done: session.index, total: session.positions.length })
         advanceReview()
       } else {
+        commitLiveGrade(searchedFen, lines)
         setEngineStatus('Ready')
       }
     })
@@ -770,8 +831,8 @@ export default function App() {
     const opponent = new ChessEngine()
     botEngineRef.current = opponent
     const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
-    const offBotLines = opponent.onLines((lines) => {
-      if (!botSuggestionModeRef.current) return
+    const offBotLines = opponent.onLines((lines, searchedFen) => {
+      if (!botSuggestionModeRef.current || searchedFen !== gameRef.current.fen()) return
       const best = lines.find((line) => line.multipv === 1)
       botArrowRef.current = best ? engineArrow(best, 'green') : null
       groundRef.current?.setAutoShapes([
@@ -780,7 +841,8 @@ export default function App() {
         ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
       ] as never)
     })
-    const offBest = opponent.onBestMove((uci) => {
+    const offBest = opponent.onBestMove((uci, _lines, searchedFen) => {
+      if (searchedFen !== gameRef.current.fen()) return
       if (botSuggestionModeRef.current) {
         botSuggestionModeRef.current = false
         return
@@ -796,8 +858,19 @@ export default function App() {
           to: uci.slice(2, 4) as Square,
           ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
         })
+        const beforeLine = engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
         const history = movesRef.current.slice(0, cursorRef.current)
         history.push(move)
+        const movePly = history.length
+        const isBook = rootFenRef.current === START_FEN && Boolean(openingsRef.current?.has(history.map((item) => item.san).join(' ')))
+        pendingLiveReviewRef.current = !isBook && beforeLine
+          ? { ply: movePly, move, afterFen: next.fen(), beforeLine }
+          : null
+        setLiveMoveGrades((previous) => {
+          const nextGrades = previous.slice(0, movePly - 1)
+          nextGrades.push(isBook ? { ply: movePly, color: move.color, grade: 'Book', expectedPointsLoss: null } : null)
+          return nextGrades
+        })
         movesRef.current = history
         cursorRef.current = history.length
         gameRef.current = next
@@ -853,8 +926,9 @@ export default function App() {
     setEngineLines([])
     groundRef.current?.setAutoShapes([])
     const timer = window.setTimeout(() => {
+      engineLinesRef.current = []
       engine.analyze(game.fen(), depth, multiPv)
-    }, 240)
+    }, 100)
     return () => window.clearTimeout(timer)
   }, [gameFen, depth, multiPv, mode, game])
 

@@ -421,15 +421,15 @@ export default function App() {
           }
         : {
             free: false,
-            color: reviewOnly ? undefined : (current.turn() === 'b' ? 'black' : 'white'),
-            dests: reviewOnly ? new Map() : legalDestinations(current),
+            color: reviewOnly || botThinking ? undefined : (current.turn() === 'b' ? 'black' : 'white'),
+            dests: reviewOnly || botThinking ? new Map() : legalDestinations(current),
             showDests: true,
             events: { after: (from: string, to: string) => onGroundMoveRef.current(from, to) },
           },
-      selectable: { enabled: !reviewOnly },
+      selectable: { enabled: !reviewOnly && !botThinking },
       drawable: { enabled: false, visible: true },
     } as never)
-  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement])
+  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking])
 
   useEffect(() => {
     let cancelled = false
@@ -801,6 +801,9 @@ export default function App() {
 
   const resetGame = () => {
     cancelReview(false)
+    botEngineRef.current?.stop()
+    botThinkingRef.current = false
+    setBotThinking(false)
     setGameReview(null)
     setPgnHeaders({})
     setPgnComments([])
@@ -1414,11 +1417,11 @@ export default function App() {
                 {movePairs.map((pair) => (
                   <div className="move-row" key={pair.number}>
                     <span className="move-number">{pair.number}.</span>
-                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
+                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing || botThinking} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
                       {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
                     </button>
-                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
+                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || botThinking || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
                       {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
                     </button>

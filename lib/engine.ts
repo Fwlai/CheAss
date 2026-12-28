@@ -54,7 +54,7 @@ export class ChessEngine {
       this.notifyTimer = null
     }
     const snapshot = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
-    this.lineListeners.forEach((listener) => listener(snapshot))
+    this.lineListeners.forEach((listener) => listener(snapshot, this.activeFen))
   }
 
   private handleMessage(line: string) {

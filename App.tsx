@@ -112,8 +112,8 @@ function accuracyFromMoves(moves: (MoveReview | null)[], color: 'w' | 'b') {
   return Math.round(Math.max(0, Math.min(1, 1 - losses.reduce((sum, loss) => sum + loss, 0) / losses.length)) * 100)
 }
 
-function estimateGameElo(accuracy: number | null) {
-  if (accuracy === null) return null
+function estimateGameElo(accuracy: number | null, ratedMoves: number) {
+  if (accuracy === null || ratedMoves < 4) return null
   const anchors = [[0, 100], [40, 400], [50, 600], [60, 850], [70, 1150], [80, 1550], [90, 2050], [95, 2350], [98, 2650], [100, 2850]]
   for (let index = 1; index < anchors.length; index += 1) {
     const [lowAccuracy, lowElo] = anchors[index - 1]
@@ -1203,8 +1203,9 @@ export default function App() {
   const liveGradesAtCursor = liveMoveGrades.slice(0, cursor)
   const whiteLiveAccuracy = gameReview?.whiteAccuracy ?? accuracyFromMoves(liveGradesAtCursor, 'w')
   const blackLiveAccuracy = gameReview?.blackAccuracy ?? accuracyFromMoves(liveGradesAtCursor, 'b')
-  const whiteLiveElo = estimateGameElo(whiteLiveAccuracy)
-  const blackLiveElo = estimateGameElo(blackLiveAccuracy)
+  const ratedLiveMoves = liveGradesAtCursor.filter((item) => item !== null && item.expectedPointsLoss !== null).length
+  const whiteLiveElo = estimateGameElo(whiteLiveAccuracy, ratedLiveMoves)
+  const blackLiveElo = estimateGameElo(blackLiveAccuracy, ratedLiveMoves)
   const status = statusFor(game)
   const navItems: { id: AppPage; label: string; icon: string }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
@@ -1359,7 +1360,7 @@ export default function App() {
           </label>
           <label className="tools-toggle premove-toggle"><input type="checkbox" checked={showPremoves} onChange={(event) => setShowPremoves(event.target.checked)} /> Orange premove predictions</label>
           <div className="tools-live-stats">
-            <div className="tools-live-heading">LIVE GAME ESTIMATES <span>{liveGradesAtCursor.filter((item) => item !== null && item.expectedPointsLoss !== null).length} rated</span></div>
+            <div className="tools-live-heading">LIVE GAME ESTIMATES <span>{ratedLiveMoves} rated</span></div>
             <div className="tools-live-player"><strong>White</strong><span>{whiteLiveAccuracy === null ? '—' : whiteLiveAccuracy + '%'} accuracy</span><b>{whiteLiveElo === null ? '—' : whiteLiveElo + ' ELO'}</b></div>
             <div className="tools-live-player"><strong>Black</strong><span>{blackLiveAccuracy === null ? '—' : blackLiveAccuracy + '%'} accuracy</span><b>{blackLiveElo === null ? '—' : blackLiveElo + ' ELO'}</b></div>
             <small>Approximate game-only rating estimate, not an official rating.</small>

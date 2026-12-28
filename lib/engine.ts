@@ -107,6 +107,7 @@ export class ChessEngine {
       if (this.stopping) {
         this.searching = false
         this.stopping = false
+        this.applyStrength()
         const next = this.pendingSearch
         this.pendingSearch = null
         if (next) this.beginSearch(next)
@@ -142,7 +143,9 @@ export class ChessEngine {
 
   setStrength(elo: number) {
     this.strengthElo = Math.max(100, Math.min(3000, Math.round(elo)))
-    if (this.ready) this.applyStrength()
+    if (!this.ready) return
+    if (this.searching) this.stop()
+    else this.applyStrength()
   }
 
   private applyStrength() {

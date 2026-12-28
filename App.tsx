@@ -934,7 +934,7 @@ export default function App() {
                 to: queuedReply.slice(2, 4) as Square,
                 ...(queuedReply.length > 4 ? { promotion: queuedReply[4] as PieceSymbol } : {}),
               })
-              if (reply && !actualPosition.isCheck()) {
+              if (reply) {
                 engineLinesRef.current = []
                 makeMoveRef.current(reply.from, reply.to, reply.promotion, true)
               } else {

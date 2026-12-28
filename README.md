@@ -1,16 +1,18 @@
 # cheass
 
-A responsive chess analysis workspace, designed for Android phones and installable as a PWA. The regular app follows device orientation; fullscreen board mode can request landscape.
+A complete, responsive chess workspace for Android phones, installable as a PWA. The app shell includes Home, Analysis, Games, Bots, More and Settings. The board follows device orientation; fullscreen board mode can request landscape.
 
 ## Design goals
 
-- The chessboard is the main interface. No dashboard, feeds or decorative panels.
+- The chessboard is the main workspace, with a small Home hub for the app's other tools.
 - Touch, tap and drag are handled by Chessground; legal chess rules are handled by chess.js.
 - Stockfish runs in a dedicated single-thread Web Worker, away from the UI thread.
 - The app works offline after the first successful installation and engine asset cache.
 - Board, Edit and PGN stay in one compact workspace.
 
 ## Development
+
+Create `.env.local` from `.env.example` and add the Supabase project URL and publishable key. Guest mode works without these values; account sign-in and cloud game saves require them.
 
 ```sh
 npm install
@@ -35,11 +37,17 @@ npm run build
 - Annotated PGN export with move grades and evaluation comments.
 - Stockfish evaluation, MultiPV lines, best/alternative move arrows, depth and node display.
 - Manual Lichess Opening Explorer lookup with W/D/L and popular continuations; it does not poll the API while moves are played.
+- A Home hub with separate Games, Bots, More and Settings pages; no persistent bottom navigation.
+- Local Stockfish bot opponents, custom bot profiles and a dedicated bot-game screen.
+- Saved PGN game library: guest saves stay on-device; signed-in saves sync through Supabase with per-user row-level security. Guest saves are imported into the account after sign-in.
+- Supabase email/password sign-up and sign-in, plus guest mode.
+- Saved board theme, engine depth and MultiPV preferences.
+- Player-owned multi-premove queue, with up to five queued moves that execute in order when they remain legal.
 - Installable PWA with an offline cache for the app, Stockfish and local opening names.
 
 ## Planned
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for tactical motifs, deeper move-quality heuristics, local game storage, preferences and the future Telegram bot/Mini App.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for tactical motifs, deeper move-quality heuristics, full PGN variation/NAG round-tripping and the future Telegram bot/Mini App.
 
 ## Third-party licenses
 

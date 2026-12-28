@@ -937,12 +937,10 @@ export default function App() {
             } else {
               pendingAutoPremoveFenRef.current = next.fen()
               botSuggestionModeRef.current = false
-              opponent.analyze(next.fen(), 14, 1)
             }
           } catch {
             pendingAutoPremoveFenRef.current = next.fen()
             botSuggestionModeRef.current = false
-            opponent.analyze(next.fen(), 14, 1)
           }
         } else if (!premoveEnabledRef.current) {
           opponent.analyze(next.fen(), 14, 1)

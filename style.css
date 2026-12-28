@@ -1171,3 +1171,35 @@ select, input, textarea {
 .analysis-shell .next-overlay { z-index: 4; }
 .analysis-shell .next-overlay span { background: #e8cf5855; box-shadow: inset 0 0 0 2px #e8cf58a0; }
 .analysis-shell .placement-overlay { z-index: 12; }
+
+
+/* Reserve the quick-control strip without clipping the board on phones. */
+@media (orientation: landscape) {
+  .analysis-shell .board-frame {
+    width: min(calc(100dvh - 190px), calc(100vw - 360px));
+  }
+  .analysis-shell .eval-track {
+    height: min(calc(100dvh - 190px), calc(100vw - 360px));
+  }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-frame {
+    width: min(calc(100dvh - 185px), calc(100vw - 235px));
+  }
+  .analysis-shell .eval-track {
+    height: min(calc(100dvh - 185px), calc(100vw - 235px));
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  .analysis-shell:fullscreen .board-frame {
+    width: min(calc(100dvh - 105px), calc(100vw - 320px));
+  }
+  .analysis-shell:fullscreen .eval-track {
+    height: min(calc(100dvh - 105px), calc(100vw - 320px));
+  }
+}
+.analysis-shell .eval-label {
+  color: #fff;
+  mix-blend-mode: difference;
+  text-shadow: 0 0 2px #000, 0 0 4px #000;
+}

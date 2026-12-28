@@ -1785,3 +1785,10 @@ select, input, textarea {
     font-size: 8px;
   }
 }
+
+
+/* Chess.com move-classification artwork (18x18 SVGs). */
+.analysis-shell .grade-badge { display:inline-block; width:18px; height:18px; flex:0 0 18px; object-fit:contain; vertical-align:middle; }
+.analysis-shell .board-grade-marker { min-width:0; width:22px; height:22px; margin:2px; padding:0; border:0; border-radius:50%; background:transparent; box-shadow:none; }
+.analysis-shell .board-grade-image { display:block; width:22px; height:22px; }
+.analysis-shell .move-grade { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; margin-left:5px; padding:0; border:0; background:transparent; box-shadow:none; }

@@ -66,7 +66,8 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[],
         const afterPosition = new Chess(afterFen)
         const legalReplies = afterPosition.moves({ verbose: true })
         const opponentCanTake = legalReplies.some((reply) => reply.to === move.to && Boolean(reply.captured))
-        const engineDeclinesCapture = positions[index + 1]?.pv[0]?.slice(2, 4) !== move.to
+        const bestReply = positions[index + 1]?.pv[0]
+        const engineDeclinesCapture = Boolean(bestReply) && bestReply.slice(2, 4) !== move.to
         brilliant = opponentCanTake && engineDeclinesCapture
       } catch {
         brilliant = false

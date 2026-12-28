@@ -10,9 +10,9 @@ export type EngineLine = {
   wdl: [number, number, number] | null
 }
 
-type LineListener = (lines: EngineLine[]) => void
+type LineListener = (lines: EngineLine[], fen: string) => void
 type VoidListener = () => void
-type BestMoveListener = (move: string, lines: EngineLine[]) => void
+type BestMoveListener = (move: string, lines: EngineLine[], fen: string) => void
 type SearchRequest = { fen: string; depth: number; multiPv: number }
 
 export class ChessEngine {
@@ -26,6 +26,7 @@ export class ChessEngine {
   private multiPv = 2
   private strengthElo: number | null = null
   private searching = false
+  private activeFen = ''
   private stopping = false
   private pendingSearch: SearchRequest | null = null
   private notifyTimer: ReturnType<typeof setTimeout> | null = null
@@ -43,7 +44,7 @@ export class ChessEngine {
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = null
       const snapshot = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
-      this.lineListeners.forEach((listener) => listener(snapshot))
+      this.lineListeners.forEach((listener) => listener(snapshot, this.activeFen))
     }, 90)
   }
 
@@ -116,8 +117,12 @@ export class ChessEngine {
       this.searching = false
       this.flushLines()
       const lines = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
-      this.bestMoveListeners.forEach((listener) => listener(move, lines))
+      this.bestMoveListeners.forEach((listener) => listener(move, lines, this.activeFen))
     }
+  }
+
+  getCurrentFen() {
+    return this.activeFen
   }
 
   onLines(listener: LineListener) {
@@ -167,8 +172,9 @@ export class ChessEngine {
       this.multiPv = request.multiPv
       this.worker.postMessage('setoption name MultiPV value ' + request.multiPv)
     }
+    this.activeFen = request.fen
     this.lines.clear()
-    this.lineListeners.forEach((listener) => listener([]))
+    this.lineListeners.forEach((listener) => listener([], this.activeFen))
     this.worker.postMessage('position fen ' + request.fen)
     this.worker.postMessage('go depth ' + request.depth)
     this.searching = true

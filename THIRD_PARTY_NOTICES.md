@@ -27,3 +27,9 @@ The offline opening labels are derived from the Lichess chess-openings dataset (
 The optional live opening lookup uses the public Lichess Opening Explorer API.
 - API documentation: https://github.com/lichess-org/api
 - The request is made only when the user explicitly opens the Explorer; responses are cached in memory to avoid repeated queries.
+
+## Chess.com move-classification badges
+The move-review interface uses Chess.com's published classification SVG artwork, mirrored from https://www.chess.com/bundles/web/images/color-icons/.
+- Mirror repository: https://github.com/T145/chess-mcp/tree/main/web/public/badges
+- Artwork remains the property of Chess.com; it is not covered by this project's license.
+- The custom "Ingenious" badge in the mirror is intentionally not used because it is not official Chess.com artwork.

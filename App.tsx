@@ -245,7 +245,7 @@ export default function App() {
   const autoPlayRef = useRef(autoPlay)
   const autoEloRef = useRef(autoElo)
   const botThinkingRef = useRef(false)
-  const humanColorRef = useRef<'w' | 'b' | null>(null)
+  const humanColorRef = useRef<'w' | 'b' | null>('w')
   const botSuggestionModeRef = useRef(false)
   const mainShapesRef = useRef<unknown[]>([])
   const botArrowRef = useRef<unknown | null>(null)
@@ -339,9 +339,8 @@ export default function App() {
   multiPvRef.current = multiPv
 
   const gameFen = game.fen()
-  const nextMoveSquares = cursor < moveHistory.length
-    ? [moveHistory[cursor].from, moveHistory[cursor].to]
-    : []
+  const previousMoveSquares = cursor > 0 ? [moveHistory[cursor - 1].from, moveHistory[cursor - 1].to] : []
+  const nextMoveSquares = cursor < moveHistory.length ? [moveHistory[cursor].from, moveHistory[cursor].to] : []
   useEffect(() => {
     setThreatSquares(threatenedSquares(game))
   }, [gameFen, game])
@@ -353,10 +352,8 @@ export default function App() {
       .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
       .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
     const humanColor = humanColorRef.current
-    const premoveIndex = autoPlay && humanColor
-      ? (game.turn() === humanColor ? 2 : 1)
-      : 2
-    const premoveShapes = showPremoves
+    const premoveIndex = humanColor && game.turn() !== humanColor ? 1 : -1
+    const premoveShapes = showPremoves && premoveIndex >= 0
       ? engineLines.slice(0, 2)
         .map((line) => enginePremoveArrow(gameFen, line, premoveIndex))
         .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
@@ -983,7 +980,7 @@ export default function App() {
     setBotThinking(false)
     lastBotMoveRef.current = null
     botArrowRef.current = null
-    humanColorRef.current = null
+    humanColorRef.current = 'w'
     setError('')
   }
 
@@ -1197,6 +1194,7 @@ export default function App() {
     return x.toFixed(1) + ',' + y.toFixed(1)
   }).join(' ')
 
+  const gradeForPly = (ply: number) => gameReview?.moves[ply - 1] ?? liveMoveGrades[ply - 1]
   const pvLines = engineLines.slice(0, multiPv)
   const liveGradesAtCursor = liveMoveGrades.slice(0, cursor)
   const whiteLiveAccuracy = gameReview?.whiteAccuracy ?? accuracyFromMoves(liveGradesAtCursor, 'w')
@@ -1392,6 +1390,15 @@ export default function App() {
                 return <span key={'threat-' + square} style={{ gridColumn: column, gridRow: row }} />
               })}
             </div>
+            {previousMoveSquares.length > 0 && <div className="square-overlay previous-overlay" aria-hidden="true">
+              {previousMoveSquares.map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'previous-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>}
             {nextMoveSquares.length > 0 && <div className="square-overlay next-overlay" aria-hidden="true">
               {nextMoveSquares.map((square) => {
                 const file = square.charCodeAt(0) - 96
@@ -1616,11 +1623,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing || botThinking} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}>{gradeCode(gradeForPly(pair.whitePly)!.grade)}</small>}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || botThinking || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}>{gradeCode(gradeForPly(pair.blackPly)!.grade)}</small>}
                     </button>
                   </div>
                 ))}

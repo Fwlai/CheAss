@@ -58,13 +58,16 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[],
     const loss = Math.max(0, Math.min(1, bestExpected - actualExpected))
     const missedWin = bestExpected >= 0.90 && actualExpected < 0.80 && loss >= 0.10
     let brilliant = false
+    const beforeBestMove = positions[index]?.pv[0]
     const afterFen = positionFens[index + 1]
-    if (!missedWin && loss < 0.002 && afterFen && move.piece !== 'p') {
+    const playedUci = move.from + move.to + (move.promotion ?? '')
+    if (!missedWin && loss < 0.003 && beforeBestMove === playedUci && afterFen && move.piece !== 'p' && move.piece !== 'k') {
       try {
         const afterPosition = new Chess(afterFen)
-        const attackers = afterPosition.attackers(move.to, move.color === 'w' ? 'b' : 'w')
-        const defenders = afterPosition.attackers(move.to, move.color)
-        brilliant = attackers.length > 0 && defenders.length === 0
+        const legalReplies = afterPosition.moves({ verbose: true })
+        const opponentCanTake = legalReplies.some((reply) => reply.to === move.to && Boolean(reply.captured))
+        const engineDeclinesCapture = positions[index + 1]?.pv[0]?.slice(2, 4) !== move.to
+        brilliant = opponentCanTake && engineDeclinesCapture
       } catch {
         brilliant = false
       }

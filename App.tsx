@@ -919,31 +919,39 @@ export default function App() {
           ? engineLinesRef.current.find((line) => line.pv[0]?.slice(0, 4) === uci.slice(0, 4))
           : undefined
         const queuedReply = matchingBranch?.pv[1]
-        pendingAutoPremoveFenRef.current = premoveEnabledRef.current && !queuedReply ? next.fen() : null
+        pendingAutoPremoveFenRef.current = null
         botSuggestionModeRef.current = !premoveEnabledRef.current
         groundRef.current?.setAutoShapes([
           ...mainShapesRef.current,
           ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
         ] as never)
-        if (queuedReply && queuedReply.length >= 4) {
-          try {
-            const reply = new Chess(next.fen()).move({
-              from: queuedReply.slice(0, 2) as Square,
-              to: queuedReply.slice(2, 4) as Square,
-              ...(queuedReply.length > 4 ? { promotion: queuedReply[4] as PieceSymbol } : {}),
-            })
-            if (reply) {
+        if (premoveEnabledRef.current) {
+          if (queuedReply && queuedReply.length >= 4) {
+            try {
+              const actualPosition = new Chess(next.fen())
+              const reply = actualPosition.move({
+                from: queuedReply.slice(0, 2) as Square,
+                to: queuedReply.slice(2, 4) as Square,
+                ...(queuedReply.length > 4 ? { promotion: queuedReply[4] as PieceSymbol } : {}),
+              })
+              if (reply && !actualPosition.isCheck()) {
+                engineLinesRef.current = []
+                makeMoveRef.current(reply.from, reply.to, reply.promotion, true)
+              } else {
+                pendingAutoPremoveFenRef.current = null
+                engineLinesRef.current = []
+              }
+            } catch {
+              pendingAutoPremoveFenRef.current = null
               engineLinesRef.current = []
-              makeMoveRef.current(reply.from, reply.to, reply.promotion, true)
-            } else {
-              pendingAutoPremoveFenRef.current = next.fen()
-              botSuggestionModeRef.current = false
             }
-          } catch {
-            pendingAutoPremoveFenRef.current = next.fen()
-            botSuggestionModeRef.current = false
+          } else {
+            // The opponent deviated from the predicted line. Cancel the queued
+            // continuation instead of inventing a replacement premove.
+            pendingAutoPremoveFenRef.current = null
+            engineLinesRef.current = []
           }
-        } else if (!premoveEnabledRef.current) {
+        } else {
           opponent.analyze(next.fen(), 14, 1)
         }
       } catch {

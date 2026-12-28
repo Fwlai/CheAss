@@ -393,14 +393,20 @@ export default function App() {
   }
   const clearPremoveQueue = () => updatePremoveQueue([])
   const queuePremove = (from: string, to: string) => {
-    if (!premoveEnabledRef.current || premoveQueueRef.current.length >= 5) return
+    if (!premoveEnabledRef.current) return
+    const preview = premovePosition(gameRef.current, premoveQueueRef.current, premoveColorRef.current)
+    if (premoveQueueRef.current.length >= 5) {
+      groundRef.current?.set({ fen: preview.fen() } as never)
+      setError('You can queue up to five premoves.')
+      return
+    }
     try {
-      const preview = premovePosition(gameRef.current, premoveQueueRef.current, premoveColorRef.current)
       const move = preview.move({ from: from as Square, to: to as Square, promotion: 'q' })
       updatePremoveQueue([...premoveQueueRef.current, { from, to, promotion: move.promotion }])
       setError('')
     } catch {
-      groundRef.current?.set({ fen: premovePosition(gameRef.current, premoveQueueRef.current, premoveColorRef.current).fen() } as never)
+      groundRef.current?.set({ fen: preview.fen() } as never)
+      setError('That move is not legal in the queued position.')
     }
   }
   const consumePremove = (position: Chess, opponentMove: Move) => {

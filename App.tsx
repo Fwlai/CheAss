@@ -1467,7 +1467,7 @@ export default function App() {
                 <button className="primary" onClick={importPgn}>Load game</button>
               </div>
               <div className="review-action-row">
-                <button className="review-action" onClick={reviewing ? () => cancelReview(true) : runReview}
+                <button className="review-action" onClick={reviewing ? () => cancelReview(true) : () => runReview()}
                   disabled={!reviewing && (moveHistory.length === 0 || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable')}>
                   {reviewing ? 'Cancel review' : gameReview ? 'Review again' : 'Review game'}
                 </button>

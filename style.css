@@ -2133,3 +2133,7 @@ select, input, textarea {
 .panel-heading-actions { display:flex; align-items:center; gap:8px; }
 .explorer-trigger { min-height:28px; padding:0 8px; border:1px solid #394638; border-radius:6px; background:#202920; color:#aebda3; font-size:9px; font-weight:650; white-space:nowrap; }
 .explorer-trigger.active { border-color:#647a55; background:#2a3828; color:#dce8d2; }
+
+/* Keep essential engine and explorer controls available in every orientation. */
+.analysis-controls { display:grid !important; }
+.explorer-panel { display:block !important; }

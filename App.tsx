@@ -1499,19 +1499,7 @@ export default function App() {
             )}
           </div>
           </div>
-        </div>
-
-        <aside className="side-panel">
-          <div className="panel-heading">
-            <div>
-              <span className="panel-title">{mode === 'edit' ? 'Position editor' : mode === 'pgn' ? 'Game review' : 'Analysis'}</span>
-              <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
-            </div>
-            <div className="panel-heading-actions">
-              <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
-            </div>
-          </div>
-          {mode === 'board' && <div className="panel-board-actions" aria-label="Board controls">
+          {mode === 'board' && <div className="board-quick-controls" aria-label="Board controls">
             <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}><BoardActionIcon name="undo" /></button>
             <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
             <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
@@ -1524,6 +1512,18 @@ export default function App() {
               })
             }}>Premove</button>
           </div>}
+        </div>
+
+        <aside className="side-panel">
+          <div className="panel-heading">
+            <div>
+              <span className="panel-title">{mode === 'edit' ? 'Position editor' : mode === 'pgn' ? 'Game review' : 'Analysis'}</span>
+              <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
+            </div>
+            <div className="panel-heading-actions">
+              <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
+            </div>
+          </div>
 
           {explorerOpen && mode !== 'edit' && (
             <section className="explorer-panel">

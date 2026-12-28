@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Chess, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
-import { ChessEngine } from './lib/engine'
+import { ChessEngine } from '../lib/engine'
 import type { BotProfile } from './lib/bots'
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'

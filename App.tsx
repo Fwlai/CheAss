@@ -87,17 +87,14 @@ function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGr
 }
 
 function threatenedSquares(game: Chess) {
-  const threats: { orig: string; brush: 'red' }[] = []
+  const threats: string[] = []
   const sideToMove = game.turn()
-  for (const row of game.board()) {
-    for (const piece of row) {
-      if (!piece || piece.color !== sideToMove) continue
-      const square = (piece as { square?: string }).square
-      if (square && game.attackers(square as Square, sideToMove === 'w' ? 'b' : 'w').length) {
-        threats.push({ orig: square, brush: 'red' })
-      }
-    }
-  }
+  const files = 'abcdefgh'
+  game.board().forEach((row, rowIndex) => row.forEach((piece, fileIndex) => {
+    if (!piece || piece.color !== sideToMove) return
+    const square = (files[fileIndex] + (8 - rowIndex)) as Square
+    if (game.attackers(square, sideToMove === 'w' ? 'b' : 'w').length) threats.push(square)
+  }))
   return threats
 }
 
@@ -156,6 +153,7 @@ export default function App() {
   const [autoElo, setAutoElo] = useState(1200)
   const [botThinking, setBotThinking] = useState(false)
   const [lastBotMove, setLastBotMove] = useState<{ from: string; to: string } | null>(null)
+  const [threatSquares, setThreatSquares] = useState<string[]>([])
   const [multiPv, setMultiPv] = useState(1)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
@@ -278,6 +276,12 @@ export default function App() {
   multiPvRef.current = multiPv
 
   const gameFen = game.fen()
+  const nextMoveSquares = cursor < moveHistory.length
+    ? [moveHistory[cursor].from, moveHistory[cursor].to]
+    : []
+  useEffect(() => {
+    setThreatSquares(threatenedSquares(game))
+  }, [gameFen, game])
   const primaryLine = engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
   const whiteScore = primaryLine
     ? primaryLine.mate !== null
@@ -1177,6 +1181,24 @@ export default function App() {
           </div>
           <div className="board-frame">
             <div className="chessboard" ref={boardRef} />
+            <div className="square-overlay threat-overlay" aria-hidden="true">
+              {threatSquares.map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'threat-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>
+            {nextMoveSquares.length > 0 && <div className="square-overlay next-overlay" aria-hidden="true">
+              {nextMoveSquares.map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'next-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>}
             {mode === 'edit' && placeMode && (
               <div
                 className="placement-overlay"

@@ -11,11 +11,10 @@ export default defineConfig({
       manifest: {
         name: 'cheass',
         short_name: 'cheass',
-        description: 'Minimal landscape-first chess analysis',
+        description: 'Responsive chess analysis with immersive fullscreen board mode',
         theme_color: '#101310',
         background_color: '#101310',
         display: 'standalone',
-        orientation: 'landscape',
         start_url: '/',
         icons: [
           { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },

@@ -10,9 +10,9 @@ export type EngineLine = {
   wdl: [number, number, number] | null
 }
 
-type LineListener = (lines: EngineLine[]) => void
+type LineListener = (lines: EngineLine[], fen: string) => void
 type VoidListener = () => void
-type BestMoveListener = (move: string, lines: EngineLine[]) => void
+type BestMoveListener = (move: string, lines: EngineLine[], fen: string) => void
 type SearchRequest = { fen: string; depth: number; multiPv: number }
 
 export class ChessEngine {
@@ -24,7 +24,9 @@ export class ChessEngine {
   private lines = new Map<number, EngineLine>()
   private ready = false
   private multiPv = 2
+  private strengthElo: number | null = null
   private searching = false
+  private activeFen = ''
   private stopping = false
   private pendingSearch: SearchRequest | null = null
   private notifyTimer: ReturnType<typeof setTimeout> | null = null
@@ -42,7 +44,7 @@ export class ChessEngine {
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = null
       const snapshot = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
-      this.lineListeners.forEach((listener) => listener(snapshot))
+      this.lineListeners.forEach((listener) => listener(snapshot, this.activeFen))
     }, 90)
   }
 
@@ -52,7 +54,7 @@ export class ChessEngine {
       this.notifyTimer = null
     }
     const snapshot = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
-    this.lineListeners.forEach((listener) => listener(snapshot))
+    this.lineListeners.forEach((listener) => listener(snapshot, this.activeFen))
   }
 
   private handleMessage(line: string) {
@@ -60,11 +62,15 @@ export class ChessEngine {
       this.worker?.postMessage('setoption name Hash value 32')
       this.worker?.postMessage('setoption name MultiPV value ' + this.multiPv)
       this.worker?.postMessage('setoption name UCI_ShowWDL value true')
+      if (this.strengthElo !== null) this.applyStrength()
       this.worker?.postMessage('isready')
       return
     }
     if (line === 'readyok') {
       this.ready = true
+      const queued = this.pendingSearch
+      this.pendingSearch = null
+      if (queued) this.beginSearch(queued)
       this.readyListeners.forEach((listener) => listener())
       return
     }
@@ -102,6 +108,7 @@ export class ChessEngine {
       if (this.stopping) {
         this.searching = false
         this.stopping = false
+        this.applyStrength()
         const next = this.pendingSearch
         this.pendingSearch = null
         if (next) this.beginSearch(next)
@@ -110,8 +117,12 @@ export class ChessEngine {
       this.searching = false
       this.flushLines()
       const lines = Array.from(this.lines.values()).sort((a, b) => a.multipv - b.multipv)
-      this.bestMoveListeners.forEach((listener) => listener(move, lines))
+      this.bestMoveListeners.forEach((listener) => listener(move, lines, this.activeFen))
     }
+  }
+
+  getCurrentFen() {
+    return this.activeFen
   }
 
   onLines(listener: LineListener) {
@@ -135,22 +146,47 @@ export class ChessEngine {
     return () => this.errorListeners.delete(listener)
   }
 
+  setStrength(elo: number) {
+    this.strengthElo = Math.max(100, Math.min(3000, Math.round(elo)))
+    if (!this.ready) return
+    if (this.searching) this.stop()
+    else this.applyStrength()
+  }
+
+  private applyStrength() {
+    if (!this.worker || this.strengthElo === null) return
+    const elo = this.strengthElo
+    if (elo >= 1320) {
+      this.worker.postMessage('setoption name UCI_LimitStrength value true')
+      this.worker.postMessage('setoption name UCI_Elo value ' + Math.min(3190, elo))
+      this.worker.postMessage('setoption name Skill Level value 20')
+    } else {
+      this.worker.postMessage('setoption name UCI_LimitStrength value false')
+      this.worker.postMessage('setoption name Skill Level value ' + Math.max(0, Math.min(20, Math.round((elo - 100) / 61))))
+    }
+  }
+
   private beginSearch(request: SearchRequest) {
     if (!this.worker || !this.ready) return
     if (this.multiPv !== request.multiPv) {
       this.multiPv = request.multiPv
       this.worker.postMessage('setoption name MultiPV value ' + request.multiPv)
     }
+    this.activeFen = request.fen
     this.lines.clear()
-    this.lineListeners.forEach((listener) => listener([]))
+    this.lineListeners.forEach((listener) => listener([], this.activeFen))
     this.worker.postMessage('position fen ' + request.fen)
     this.worker.postMessage('go depth ' + request.depth)
     this.searching = true
   }
 
   analyze(fen: string, depth = 14, multiPv = 2) {
-    if (!this.worker || !this.ready) return
+    if (!this.worker) return
     const request = { fen, depth, multiPv }
+    if (!this.ready) {
+      this.pendingSearch = request
+      return
+    }
     if (this.searching) {
       this.pendingSearch = request
       if (!this.stopping) {

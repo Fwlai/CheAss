@@ -1,7 +1,7 @@
-import type { Move } from 'chess.js'
+import { Chess, type Move } from 'chess.js'
 import type { EngineLine } from './engine'
 
-export type MoveGrade = 'Book' | 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder' | 'Missed Win' | 'Unrated'
+export type MoveGrade = 'Book' | 'Brilliant' | 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder' | 'Missed Win' | 'Unrated'
 
 export type MoveReview = {
   ply: number
@@ -41,7 +41,7 @@ function sideAccuracy(moves: MoveReview[], color: 'w' | 'b') {
   return Math.round(Math.max(0, Math.min(1, 1 - averageLoss)) * 100)
 }
 
-export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[], bookFlags: boolean[] = []): GameReview {
+export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[], bookFlags: boolean[] = [], positionFens: string[] = []): GameReview {
   const reviewed: MoveReview[] = moves.map((move, index) => {
     const before = positions[index]?.wdl
     const after = positions[index + 1]?.wdl
@@ -57,10 +57,26 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[],
     const actualExpected = expectedPoints(after, 'loss')
     const loss = Math.max(0, Math.min(1, bestExpected - actualExpected))
     const missedWin = bestExpected >= 0.90 && actualExpected < 0.80 && loss >= 0.10
+    let brilliant = false
+    const beforeBestMove = positions[index]?.pv[0]
+    const afterFen = positionFens[index + 1]
+    const playedUci = move.from + move.to + (move.promotion ?? '')
+    if (!missedWin && loss < 0.003 && beforeBestMove === playedUci && afterFen && move.piece !== 'p' && move.piece !== 'k') {
+      try {
+        const afterPosition = new Chess(afterFen)
+        const legalReplies = afterPosition.moves({ verbose: true })
+        const opponentCanTake = legalReplies.some((reply) => reply.to === move.to && Boolean(reply.captured))
+        const bestReply = positions[index + 1]?.pv[0]
+        const engineDeclinesCapture = bestReply !== undefined && bestReply.length >= 4 && bestReply.slice(2, 4) !== move.to
+        brilliant = opponentCanTake && engineDeclinesCapture
+      } catch {
+        brilliant = false
+      }
+    }
     return {
       ply: index + 1,
       color: move.color,
-      grade: missedWin ? 'Missed Win' : classifyExpectedPointsLoss(loss),
+      grade: missedWin ? 'Missed Win' : brilliant ? 'Brilliant' : classifyExpectedPointsLoss(loss),
       expectedPointsLoss: loss,
     }
   })

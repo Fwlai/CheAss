@@ -16,5 +16,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src"]
+  "include": ["App.tsx", "main.tsx", "lib", "vite-env.d.ts"]
 }

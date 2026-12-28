@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
@@ -80,10 +80,22 @@ function scoreLabel(line: EngineLine | undefined, turn: 'w' | 'b') {
   return (score > 0 ? '+' : '') + score.toFixed(2)
 }
 
-function engineArrow(line: EngineLine, brush: 'blue' | 'red') {
+function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGrey') {
   const uci = line.pv[0]
   if (!uci || uci.length < 4) return null
   return { orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush }
+}
+
+function threatenedSquares(game: Chess) {
+  const threats: string[] = []
+  const sideToMove = game.turn()
+  const files = 'abcdefgh'
+  game.board().forEach((row, rowIndex) => row.forEach((piece, fileIndex) => {
+    if (!piece || piece.color !== sideToMove) return
+    const square = (files[fileIndex] + (8 - rowIndex)) as Square
+    if (game.attackers(square, sideToMove === 'w' ? 'b' : 'w').length) threats.push(square)
+  }))
+  return threats
 }
 
 function terminalWdl(game: Chess): [number, number, number] | null {
@@ -94,7 +106,7 @@ function terminalWdl(game: Chess): [number, number, number] | null {
 
 function gradeCode(grade: MoveGrade) {
   const codes: Record<MoveGrade, string> = {
-    Best: 'B', Excellent: '!', Good: 'G',
+    Best: '✓', Brilliant: '!!', Excellent: '!', Good: '',
     Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—', Book: 'BK', 'Missed Win': 'MW',
   }
   return codes[grade]
@@ -120,6 +132,39 @@ function NavIcon({ name }: { name: string }) {
   return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
 }
 
+
+function BoardActionIcon({ name }: { name: 'undo' | 'redo' | 'restart' | 'flip' | 'fullscreen' | 'panel' }) {
+  const paths: Record<typeof name, ReactNode> = {
+    undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h9a7 7 0 0 1 0 14h-2" /></>,
+    redo: <><path d="m15 4 5 5-5 5" /><path d="M20 9h-9a7 7 0 0 0 0 14h2" /></>,
+    restart: <><path d="M20 7v5h-5" /><path d="M20 12a8 8 0 1 0 1 4" /></>,
+    flip: <><path d="M4 8h16M4 8l3-3M4 8l3 3" /><path d="M20 16H4m16 0-3-3m3 3-3 3" /></>,
+    fullscreen: <><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></>,
+    panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></>,
+  }
+  return <svg className="board-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+}
+
+function enginePremoveArrow(fen: string, line: EngineLine, plyIndex: number) {
+  if (line.pv.length <= plyIndex) return null
+  const position = new Chess(fen)
+  let move: Move | null = null
+  try {
+    for (let index = 0; index <= plyIndex; index += 1) {
+      const uci = line.pv[index]
+      if (!uci || uci.length < 4) return null
+      move = position.move({
+        from: uci.slice(0, 2) as Square,
+        to: uci.slice(2, 4) as Square,
+        ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
+      })
+    }
+  } catch {
+    return null
+  }
+  return move ? { orig: move.from, dest: move.to, brush: 'orange' } : null
+}
+
 export default function App() {
   const [page, setPageState] = useState<AppPage>('welcome')
   const setPage = (nextPage: AppPage) => {
@@ -136,7 +181,13 @@ export default function App() {
   const [cursor, setCursor] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [depth, setDepth] = useState(14)
-  const [multiPv, setMultiPv] = useState(1)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [autoPlay, setAutoPlay] = useState(false)
+  const [autoElo, setAutoElo] = useState(1200)
+  const [showPremoves, setShowPremoves] = useState(true)
+  const [botThinking, setBotThinking] = useState(false)
+  const [threatSquares, setThreatSquares] = useState<string[]>([])
+  const [multiPv, setMultiPv] = useState(2)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
   const [pgnText, setPgnText] = useState('')
@@ -162,6 +213,15 @@ export default function App() {
   const boardRef = useRef<HTMLDivElement>(null)
   const groundRef = useRef<ReturnType<typeof Chessground> | null>(null)
   const engineRef = useRef<ChessEngine | null>(null)
+  const botEngineRef = useRef<ChessEngine | null>(null)
+  const autoPlayRef = useRef(autoPlay)
+  const autoEloRef = useRef(autoElo)
+  const botThinkingRef = useRef(false)
+  const humanColorRef = useRef<'w' | 'b' | null>(null)
+  const botSuggestionModeRef = useRef(false)
+  const mainShapesRef = useRef<unknown[]>([])
+  const botArrowRef = useRef<unknown | null>(null)
+  const lastBotMoveRef = useRef<{ from: string; to: string } | null>(null)
   const gameRef = useRef(game)
   const rootFenRef = useRef(rootFen)
   const movesRef = useRef(moveHistory)
@@ -234,6 +294,9 @@ export default function App() {
   movesRef.current = moveHistory
   cursorRef.current = cursor
   modeRef.current = mode
+  autoPlayRef.current = autoPlay
+  autoEloRef.current = autoElo
+  botThinkingRef.current = botThinking
   flippedRef.current = flipped
 
   useEffect(() => {
@@ -248,6 +311,35 @@ export default function App() {
   multiPvRef.current = multiPv
 
   const gameFen = game.fen()
+  const nextMoveSquares = cursor < moveHistory.length
+    ? [moveHistory[cursor].from, moveHistory[cursor].to]
+    : []
+  useEffect(() => {
+    setThreatSquares(threatenedSquares(game))
+  }, [gameFen, game])
+
+  useEffect(() => {
+    if (page !== 'analysis' || mode === 'edit') return
+    const shapes = engineLines
+      .filter((line) => line.multipv < 3)
+      .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
+      .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+    const humanColor = humanColorRef.current
+    const premoveIndex = autoPlay && humanColor
+      ? (game.turn() === humanColor ? 2 : 1)
+      : 2
+    const premoveShapes = showPremoves
+      ? engineLines.slice(0, 2)
+        .map((line) => enginePremoveArrow(gameFen, line, premoveIndex))
+        .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+      : []
+    mainShapesRef.current = [...shapes, ...premoveShapes]
+    groundRef.current?.setAutoShapes([
+      ...mainShapesRef.current,
+      ...(botArrowRef.current ? [botArrowRef.current] : []),
+      ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
+    ] as never)
+  }, [engineLines, gameFen, autoPlay, showPremoves, page, mode])
   const primaryLine = engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
   const whiteScore = primaryLine
     ? primaryLine.mate !== null
@@ -294,6 +386,8 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
+      humanColorRef.current = move.color
+      botSuggestionModeRef.current = false
       const nextHistory = movesRef.current.slice(0, cursorRef.current)
       nextHistory.push(move)
       movesRef.current = nextHistory
@@ -304,18 +398,37 @@ export default function App() {
       setGame(next)
       setPendingPromotion(null)
       setError('')
+      lastBotMoveRef.current = null
+      botArrowRef.current = null
+      if (autoPlayRef.current && !next.isGameOver()) {
+        botThinkingRef.current = true
+        setBotThinking(true)
+        botEngineRef.current?.analyze(next.fen(), 18, 1)
+      }
     } catch {
       groundRef.current?.set({ fen: current.fen(), lastMove: [] } as never)
     }
   }, [])
 
   onGroundMoveRef.current = (from, to) => {
+    if (botThinkingRef.current) return
     if (modeRef.current === 'edit') {
       saveEditorPlacement()
       return
     }
     makeMove(from, to)
   }
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void }
+        orientation.unlock?.()
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  }, [])
 
   useEffect(() => {
     if (page !== 'analysis') return
@@ -339,7 +452,7 @@ export default function App() {
         },
       },
       selectable: { enabled: true },
-      drawable: { enabled: false, visible: true },
+      drawable: { enabled: false, visible: true, brushes: { orange: { key: 'o', color: '#e9a14b', opacity: 1, lineWidth: 10 } } },
     } as never)
 
     groundRef.current = api
@@ -380,15 +493,15 @@ export default function App() {
           }
         : {
             free: false,
-            color: reviewOnly ? undefined : (current.turn() === 'b' ? 'black' : 'white'),
-            dests: reviewOnly ? new Map() : legalDestinations(current),
+            color: reviewOnly || botThinking ? undefined : (current.turn() === 'b' ? 'black' : 'white'),
+            dests: reviewOnly || botThinking ? new Map() : legalDestinations(current),
             showDests: true,
             events: { after: (from: string, to: string) => onGroundMoveRef.current(from, to) },
           },
-      selectable: { enabled: !reviewOnly },
-      drawable: { enabled: false, visible: true },
+      selectable: { enabled: !reviewOnly && !botThinking },
+      drawable: { enabled: false, visible: true, brushes: { orange: { key: 'o', color: '#e9a14b', opacity: 1, lineWidth: 10 } } },
     } as never)
-  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement])
+  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking])
 
   useEffect(() => {
     let cancelled = false
@@ -528,7 +641,7 @@ export default function App() {
 
     session.active = false
     reviewSessionRef.current = null
-    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn), session.bookFlags))
+    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn), session.bookFlags, session.positions.map((position) => position.fen)))
     setReviewProgress(null)
     setReviewing(false)
     setEngineStatus('Ready')
@@ -537,7 +650,7 @@ export default function App() {
     }
   }
 
-  const runReview = () => {
+  const runReview = (reviewDepth = depth) => {
     const moves = movesRef.current.slice()
     if (!moves.length || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
 
@@ -577,7 +690,7 @@ export default function App() {
           return flags
         })(),
         index: 0,
-        depth,
+        depth: reviewDepth,
       }
       setGameReview(null)
       setReviewing(true)
@@ -591,6 +704,12 @@ export default function App() {
       setError('This PGN could not be replayed from its starting position.')
     }
   }
+
+  useEffect(() => {
+    if (page !== 'analysis' || mode !== 'board' || cursor !== moveHistory.length || moveHistory.length === 0) return
+    if (engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
+    runReview(Math.min(depth, 10))
+  }, [moveHistory, cursor, mode, page, engineStatus, depth])
 
   useEffect(() => () => explorerAbortRef.current?.abort(), [])
 
@@ -607,11 +726,6 @@ export default function App() {
     const offLines = engine.onLines((lines) => {
       if (reviewSessionRef.current?.active) return
       setEngineLines(lines)
-      const shapes = lines
-        .filter((line) => line.multipv < 3)
-        .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
-        .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-      groundRef.current?.setAutoShapes(shapes as never)
     })
     const offBest = engine.onBestMove((_move, lines) => {
       const session = reviewSessionRef.current
@@ -647,6 +761,85 @@ export default function App() {
   }, [page])
 
   useEffect(() => {
+    if (page !== 'analysis' || !autoPlay || mode !== 'board') {
+      botEngineRef.current?.stop()
+      botThinkingRef.current = false
+      setBotThinking(false)
+      return
+    }
+    const opponent = new ChessEngine()
+    botEngineRef.current = opponent
+    const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
+    const offBotLines = opponent.onLines((lines) => {
+      if (!botSuggestionModeRef.current) return
+      const best = lines.find((line) => line.multipv === 1)
+      botArrowRef.current = best ? engineArrow(best, 'green') : null
+      groundRef.current?.setAutoShapes([
+        ...mainShapesRef.current,
+        ...(botArrowRef.current ? [botArrowRef.current] : []),
+        ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
+      ] as never)
+    })
+    const offBest = opponent.onBestMove((uci) => {
+      if (botSuggestionModeRef.current) {
+        botSuggestionModeRef.current = false
+        return
+      }
+      botThinkingRef.current = false
+      setBotThinking(false)
+      if (!uci || uci === '(none)') return
+      const current = gameRef.current
+      const next = new Chess(current.fen())
+      try {
+        const move = next.move({
+          from: uci.slice(0, 2) as Square,
+          to: uci.slice(2, 4) as Square,
+          ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
+        })
+        const history = movesRef.current.slice(0, cursorRef.current)
+        history.push(move)
+        movesRef.current = history
+        cursorRef.current = history.length
+        gameRef.current = next
+        setMoveHistory(history)
+        setCursor(history.length)
+        setGame(next)
+        const actual = { from: move.from, to: move.to }
+        lastBotMoveRef.current = actual
+        botSuggestionModeRef.current = true
+        groundRef.current?.setAutoShapes([
+          ...mainShapesRef.current,
+          { orig: move.from, dest: move.to, brush: 'paleGrey' },
+        ] as never)
+        opponent.analyze(next.fen(), 14, 1)
+      } catch {
+        setError('The opponent engine returned an illegal move. Restart the position and try again.')
+      }
+    })
+    const offError = opponent.onError(() => {
+      botThinkingRef.current = false
+      setBotThinking(false)
+      setError('The Auto Play engine could not start.')
+    })
+    opponent.start()
+    return () => {
+      offReady()
+      offBotLines()
+      offBest()
+      offError()
+      opponent.dispose()
+      botArrowRef.current = null
+      botSuggestionModeRef.current = false
+      botEngineRef.current = null
+      botThinkingRef.current = false
+    }
+  }, [page, autoPlay, mode])
+
+  useEffect(() => {
+    if (page === 'analysis' && autoPlay && !botThinking) botEngineRef.current?.setStrength(autoElo)
+  }, [autoElo, autoPlay, botThinking, page])
+
+  useEffect(() => {
     const engine = engineRef.current
     if (!engine) return
     if (mode === 'edit') {
@@ -666,6 +859,10 @@ export default function App() {
   }, [gameFen, depth, multiPv, mode, game])
 
   const gotoPly = (ply: number) => {
+    botEngineRef.current?.stop()
+    botSuggestionModeRef.current = false
+    botArrowRef.current = null
+    lastBotMoveRef.current = null
     const nextPly = Math.max(0, Math.min(movesRef.current.length, ply))
     const next = replay(rootFenRef.current, movesRef.current, nextPly)
     cursorRef.current = nextPly
@@ -677,6 +874,10 @@ export default function App() {
 
   const resetGame = () => {
     cancelReview(false)
+    botEngineRef.current?.stop()
+    botSuggestionModeRef.current = false
+    botThinkingRef.current = false
+    setBotThinking(false)
     setGameReview(null)
     setPgnHeaders({})
     setPgnComments([])
@@ -690,6 +891,11 @@ export default function App() {
     setCursor(0)
     setGame(next)
     setPendingPromotion(null)
+    botThinkingRef.current = false
+    setBotThinking(false)
+    lastBotMoveRef.current = null
+    botArrowRef.current = null
+    humanColorRef.current = null
     setError('')
   }
 
@@ -1027,9 +1233,33 @@ export default function App() {
           ))}
         </nav>
         <div className="top-actions">
-          <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
-          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}>▤</button>
+          <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
+          <button className={toolsOpen ? 'panel-toggle active' : 'panel-toggle'} title="Tools" aria-label="Tools" onClick={() => setToolsOpen((value) => !value)}>Tools</button>
+          <button title="Fullscreen landscape" aria-label="Fullscreen landscape" onClick={async () => {
+            try {
+              if (document.fullscreenElement) {
+                await document.exitFullscreen()
+                return
+              }
+              const shell = document.querySelector('.analysis-shell') as HTMLElement | null
+              if (!shell?.requestFullscreen) throw new Error('Fullscreen unavailable')
+              await shell.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+              const orientation = screen.orientation as ScreenOrientation & { lock?: (value: 'landscape') => Promise<void> }
+              try { await orientation.lock?.('landscape') } catch { setError('Fullscreen opened, but this browser cannot lock landscape orientation.') }
+            } catch { setError('Fullscreen is not supported by this browser.') }
+          }}><BoardActionIcon name="fullscreen" /></button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}><BoardActionIcon name="panel" /></button>
         </div>
+        {toolsOpen && <div className="analysis-tools-popover">
+          <div className="tools-title">Analysis tools</div>
+          <label className="tools-toggle"><input type="checkbox" checked={autoPlay} onChange={(event) => setAutoPlay(event.target.checked)} /> Auto Play</label>
+          <label className="tools-elo">Opponent strength <strong>{autoElo} ELO</strong>
+            <input type="range" min="100" max="3000" step="50" value={autoElo} onChange={(event) => setAutoElo(Number(event.target.value))} />
+          </label>
+          <label className="tools-toggle premove-toggle"><input type="checkbox" checked={showPremoves} onChange={(event) => setShowPremoves(event.target.checked)} /> Orange premove predictions</label>
+          <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Predicted premove</span></div>
+          <p>Opponent strength is approximate. Predictions are engine continuations, not guaranteed moves.</p>
+        </div>}
       </header>
 
       <div className="analysis-layout">
@@ -1037,9 +1267,28 @@ export default function App() {
         <div className="board-zone">
           <div className="eval-track" aria-label={'Evaluation ' + scoreText}>
             <div className="eval-white" style={{ height: evalHeight + '%' }} />
+            <span className="eval-label">{scoreText}</span>
           </div>
           <div className="board-frame">
             <div className="chessboard" ref={boardRef} />
+            <div className="square-overlay threat-overlay" aria-hidden="true">
+              {threatSquares.map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'threat-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>
+            {nextMoveSquares.length > 0 && <div className="square-overlay next-overlay" aria-hidden="true">
+              {nextMoveSquares.map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'next-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>}
             {mode === 'edit' && placeMode && (
               <div
                 className="placement-overlay"
@@ -1065,6 +1314,12 @@ export default function App() {
                 </div>
               </div>
             )}
+          </div>
+          <div className="board-quick-controls" aria-label="Board controls">
+            <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}><BoardActionIcon name="undo" /></button>
+            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
+            <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
+            <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
           </div>
         </div>
 
@@ -1212,7 +1467,7 @@ export default function App() {
                 <button className="primary" onClick={importPgn}>Load game</button>
               </div>
               <div className="review-action-row">
-                <button className="review-action" onClick={reviewing ? () => cancelReview(true) : runReview}
+                <button className="review-action" onClick={reviewing ? () => cancelReview(true) : () => runReview()}
                   disabled={!reviewing && (moveHistory.length === 0 || engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable')}>
                   {reviewing ? 'Cancel review' : gameReview ? 'Review again' : 'Review game'}
                 </button>
@@ -1246,11 +1501,11 @@ export default function App() {
                 {movePairs.map((pair) => (
                   <div className="move-row" key={pair.number}>
                     <span className="move-number">{pair.number}.</span>
-                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
+                    <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing || botThinking} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
                       {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
                     </button>
-                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
+                    <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || botThinking || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
                       {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase().replaceAll(' ', '-')}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
                     </button>
@@ -1286,10 +1541,11 @@ export default function App() {
               </div>
 
               <div className="game-actions">
-                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0}>Undo</button>
-                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length}>Redo</button>
-                <button onClick={resetGame}>New game</button>
+                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0 || botThinking}>Undo</button>
+                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length || botThinking}>Redo</button>
+                <button onClick={resetGame}>Restart</button>
               </div>
+              {autoPlay && <div className="autoplay-status">{botThinking ? 'Opponent is thinking…' : 'Auto Play enabled'} · {autoElo} ELO</div>}
 
               <div className="move-list board-moves">
                 <div className="section-label">MOVES <span>{moveHistory.length} PLIES</span></div>

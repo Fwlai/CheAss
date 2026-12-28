@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/engine/
+.vite/
+*.tsbuildinfo
+.env
+public/openings.json

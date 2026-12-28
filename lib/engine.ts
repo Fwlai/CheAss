@@ -24,6 +24,7 @@ export class ChessEngine {
   private lines = new Map<number, EngineLine>()
   private ready = false
   private multiPv = 2
+  private strengthElo: number | null = null
   private searching = false
   private stopping = false
   private pendingSearch: SearchRequest | null = null
@@ -60,12 +61,16 @@ export class ChessEngine {
       this.worker?.postMessage('setoption name Hash value 32')
       this.worker?.postMessage('setoption name MultiPV value ' + this.multiPv)
       this.worker?.postMessage('setoption name UCI_ShowWDL value true')
+      if (this.strengthElo !== null) this.applyStrength()
       this.worker?.postMessage('isready')
       return
     }
     if (line === 'readyok') {
       this.ready = true
       this.readyListeners.forEach((listener) => listener())
+      const queued = this.pendingSearch
+      this.pendingSearch = null
+      if (queued) this.beginSearch(queued)
       return
     }
     if (line.startsWith('info ')) {
@@ -102,6 +107,7 @@ export class ChessEngine {
       if (this.stopping) {
         this.searching = false
         this.stopping = false
+        this.applyStrength()
         const next = this.pendingSearch
         this.pendingSearch = null
         if (next) this.beginSearch(next)
@@ -135,6 +141,26 @@ export class ChessEngine {
     return () => this.errorListeners.delete(listener)
   }
 
+  setStrength(elo: number) {
+    this.strengthElo = Math.max(100, Math.min(3000, Math.round(elo)))
+    if (!this.ready) return
+    if (this.searching) this.stop()
+    else this.applyStrength()
+  }
+
+  private applyStrength() {
+    if (!this.worker || this.strengthElo === null) return
+    const elo = this.strengthElo
+    if (elo >= 1320) {
+      this.worker.postMessage('setoption name UCI_LimitStrength value true')
+      this.worker.postMessage('setoption name UCI_Elo value ' + Math.min(3190, elo))
+      this.worker.postMessage('setoption name Skill Level value 20')
+    } else {
+      this.worker.postMessage('setoption name UCI_LimitStrength value false')
+      this.worker.postMessage('setoption name Skill Level value ' + Math.max(0, Math.min(20, Math.round((elo - 100) / 61))))
+    }
+  }
+
   private beginSearch(request: SearchRequest) {
     if (!this.worker || !this.ready) return
     if (this.multiPv !== request.multiPv) {
@@ -149,8 +175,12 @@ export class ChessEngine {
   }
 
   analyze(fen: string, depth = 14, multiPv = 2) {
-    if (!this.worker || !this.ready) return
+    if (!this.worker) return
     const request = { fen, depth, multiPv }
+    if (!this.ready) {
+      this.pendingSearch = request
+      return
+    }
     if (this.searching) {
       this.pendingSearch = request
       if (!this.stopping) {

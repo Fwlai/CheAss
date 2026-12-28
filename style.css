@@ -1101,3 +1101,262 @@ select, input, textarea {
   letter-spacing: -.5px;
   font-weight: 650;
 }
+
+
+/* Mobile analysis-board controls and immersive mode. */
+.analysis-shell { position: relative; }
+.analysis-shell .topbar { position: relative; z-index: 25; }
+.analysis-shell .top-actions { gap: 7px; }
+.analysis-shell .top-actions button { min-width: 42px; height: 36px; font-size: 13px; }
+.analysis-shell .board-zone { position: relative; padding-bottom: 51px; }
+.analysis-shell .eval-track { width: 25px; min-width: 25px; border-radius: 5px; }
+.analysis-shell .eval-label {
+  position: absolute; z-index: 2; left: 0; right: 0; top: 50%;
+  transform: translateY(-50%) rotate(-90deg);
+  color: #242a21; font-size: 10px; font-weight: 800;
+  text-align: center; white-space: nowrap; text-shadow: 0 1px #fff8;
+  pointer-events: none;
+}
+.analysis-shell .board-quick-controls {
+  display: flex; bottom: 3px; gap: 8px; padding: 5px;
+  border: 1px solid #394536; border-radius: 11px;
+  background: #171e17f5; box-shadow: 0 5px 18px #0006;
+}
+.analysis-shell .board-quick-controls button {
+  width: 48px; height: 42px; border: 1px solid #3b4738;
+  border-radius: 8px; background: #252f23; color: #e2ebdb;
+  font-size: 24px; line-height: 1;
+}
+.analysis-shell .board-quick-controls button:disabled { opacity: .35; }
+.analysis-tools-popover {
+  position: absolute; z-index: 50; top: 49px; right: 12px;
+  width: min(290px, calc(100vw - 24px)); padding: 15px;
+  border: 1px solid #3a4836; border-radius: 10px;
+  background: #1b231b; box-shadow: 0 14px 36px #0009;
+}
+.tools-title { margin-bottom: 13px; color: #e4ecdc; font-size: 13px; font-weight: 750; }
+.tools-toggle { display: flex; align-items: center; gap: 9px; color: #d7e2cf; font-size: 13px; }
+.tools-toggle input { width: 18px; height: 18px; accent-color: var(--green); }
+.tools-elo { display: grid; gap: 8px; margin-top: 15px; color: #9eab98; font-size: 11px; }
+.tools-elo strong { color: #dbe8d2; font-size: 13px; }
+.tools-elo input { width: 100%; accent-color: var(--green); }
+.analysis-tools-popover p { margin: 10px 0 0; color: #7f8b79; font-size: 10px; line-height: 1.45; }
+.autoplay-status { margin-top: 10px; color: #9fb68f; font-size: 10px; }
+.analysis-shell:fullscreen { width: 100vw; height: 100dvh; background: var(--bg); }
+.analysis-shell:fullscreen > .bottom-nav { display: none; }
+.analysis-shell:fullscreen .analysis-layout { min-height: 0; }
+.analysis-shell .cg-wrap cg-board square.last-move { background-color: #e8cf58a8; }
+.analysis-shell .cg-wrap cg-board square.selected { background-color: #e8cf5877; }
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-zone { padding-bottom: 47px; }
+  .analysis-shell .board-quick-controls button { width: 43px; height: 39px; }
+  .analysis-shell .eval-track { width: 22px; min-width: 22px; }
+}
+@media (orientation: portrait) {
+  .analysis-shell .board-zone { padding-bottom: 54px; }
+  .analysis-shell .board-quick-controls { bottom: 4px; }
+  .analysis-shell .board-quick-controls button { width: 48px; height: 42px; }
+  .analysis-shell .eval-track { width: 24px; min-width: 24px; }
+}
+
+
+/* Square overlays are visual only and never intercept piece dragging. */
+.analysis-shell .square-overlay {
+  position: absolute; inset: 0; z-index: 3;
+  display: grid; grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr); pointer-events: none;
+}
+.analysis-shell .square-overlay span { display: block; }
+.analysis-shell .threat-overlay span { background: #e23b3b66; box-shadow: inset 0 0 0 2px #e23b3b88; }
+.analysis-shell .next-overlay { z-index: 4; }
+.analysis-shell .next-overlay span { background: #e8cf5855; box-shadow: inset 0 0 0 2px #e8cf58a0; }
+.analysis-shell .placement-overlay { z-index: 12; }
+
+
+/* Reserve the quick-control strip without clipping the board on phones. */
+@media (orientation: landscape) {
+  .analysis-shell .board-frame {
+    width: min(calc(100dvh - 190px), calc(100vw - 360px));
+  }
+  .analysis-shell .eval-track {
+    height: min(calc(100dvh - 190px), calc(100vw - 360px));
+  }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-frame {
+    width: min(calc(100dvh - 185px), calc(100vw - 235px));
+  }
+  .analysis-shell .eval-track {
+    height: min(calc(100dvh - 185px), calc(100vw - 235px));
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  .analysis-shell:fullscreen .board-frame {
+    width: min(calc(100dvh - 105px), calc(100vw - 320px));
+  }
+  .analysis-shell:fullscreen .eval-track {
+    height: min(calc(100dvh - 105px), calc(100vw - 320px));
+  }
+}
+.analysis-shell .eval-label {
+  color: #fff;
+  mix-blend-mode: difference;
+  text-shadow: 0 0 2px #000, 0 0 4px #000;
+}
+
+.analysis-shell .grade-brilliant { background: #355b42; color: #b7efc5; box-shadow: inset 0 0 0 1px #78b98b66; }
+
+
+/* Polished board controls, compact legend, and true fullscreen-only orientation lock. */
+.analysis-shell .board-zone {
+  position: relative;
+  padding-bottom: 58px;
+}
+.analysis-shell .board-quick-controls {
+  position: absolute;
+  z-index: 18;
+  left: 50%;
+  bottom: 5px;
+  transform: translateX(-50%);
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  white-space: nowrap;
+}
+.analysis-shell .board-quick-controls button {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 44px;
+  transition: background .14s ease, border-color .14s ease, transform .14s ease;
+}
+.analysis-shell .board-quick-controls button:active {
+  transform: translateY(1px);
+  background: #354431;
+  border-color: #708565;
+}
+.analysis-shell .board-quick-controls button:disabled {
+  transform: none;
+  cursor: default;
+}
+.board-action-icon {
+  display: block;
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+.analysis-shell .top-actions button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  width: 40px;
+  height: 38px;
+  border: 1px solid #303b30;
+  background: #1b221b;
+  color: #d3ddca;
+}
+.analysis-shell .top-actions button:active {
+  background: #303c2d;
+}
+.analysis-tools-popover {
+  max-height: min(72dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.premove-toggle {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid #344033;
+}
+.tools-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #344033;
+}
+.tools-legend span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #9eab98;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #a7bd91;
+  box-shadow: 0 0 0 3px #ffffff0b;
+}
+.legend-dot.green { background: #69c48a; }
+.legend-dot.blue { background: #5da6ef; }
+.legend-dot.red { background: #e16c6c; }
+.legend-dot.orange { background: #e9a14b; }
+.analysis-shell:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #101310;
+}
+.analysis-shell:fullscreen .analysis-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.analysis-shell:fullscreen .workspace {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 29vw, 330px);
+  gap: 12px;
+  padding: 8px 12px;
+}
+.analysis-shell:fullscreen .board-zone {
+  min-height: 0;
+  padding-bottom: 55px;
+  overflow: hidden;
+}
+.analysis-shell:fullscreen .board-frame {
+  width: min(calc(100dvh - 105px), calc(100vw - 370px));
+  max-width: 100%;
+}
+.analysis-shell:fullscreen .eval-track {
+  height: min(calc(100dvh - 105px), calc(100vw - 370px));
+  min-height: 0;
+}
+.analysis-shell:fullscreen .side-panel {
+  min-height: 0;
+  max-height: 100%;
+}
+.analysis-shell:fullscreen .board-quick-controls {
+  bottom: 2px;
+}
+.analysis-shell:fullscreen .topbar {
+  flex: none;
+  height: 43px;
+  min-height: 43px;
+}
+.analysis-shell:fullscreen .analysis-tools-popover {
+  position: fixed;
+  top: 52px;
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-zone { padding-bottom: 51px; }
+  .analysis-shell .board-quick-controls button { width: 48px; height: 42px; }
+}
+@media (orientation: portrait) {
+  .analysis-shell .board-zone { padding-bottom: 60px; }
+  .analysis-shell .board-quick-controls { bottom: 5px; }
+}
+@media (orientation: landscape) and (hover: none) and (pointer: coarse) {
+  .analysis-shell:not(:fullscreen) .board-frame {
+    width: min(calc(100dvh - 190px), calc(100vw - 360px));
+  }
+}

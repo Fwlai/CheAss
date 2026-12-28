@@ -219,6 +219,7 @@ export default function App() {
   const botThinkingRef = useRef(false)
   const humanColorRef = useRef<'w' | 'b' | null>(null)
   const botSuggestionModeRef = useRef(false)
+  const showPremovesRef = useRef(showPremoves)
   const mainShapesRef = useRef<unknown[]>([])
   const botArrowRef = useRef<unknown | null>(null)
   const lastBotMoveRef = useRef<{ from: string; to: string } | null>(null)
@@ -296,6 +297,7 @@ export default function App() {
   modeRef.current = mode
   autoPlayRef.current = autoPlay
   autoEloRef.current = autoElo
+  showPremovesRef.current = showPremoves
   botThinkingRef.current = botThinking
   flippedRef.current = flipped
 
@@ -708,10 +710,10 @@ export default function App() {
         .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
         .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
       const humanColor = humanColorRef.current
-      const premoveIndex = autoPlay && humanColor
+      const premoveIndex = autoPlayRef.current && humanColor
         ? (gameRef.current.turn() === humanColor ? 2 : 1)
         : 2
-      const premoveShapes = showPremoves
+      const premoveShapes = showPremovesRef.current
         ? lines.slice(0, 2)
           .map((line) => enginePremoveArrow(gameRef.current.fen(), line, premoveIndex))
           .filter((shape): shape is NonNullable<typeof shape> => shape !== null)

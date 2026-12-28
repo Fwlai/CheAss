@@ -583,6 +583,17 @@ export default function App() {
         if (candidate) match = candidate
       }
       setOpening(match)
+      const bookPrefixes = played.map((_, index) => map.has(played.slice(0, index + 1).join(' ')))
+      setLiveMoveGrades((previous) => {
+        const next = [...previous]
+        bookPrefixes.forEach((isBook, index) => {
+          if (isBook && moveHistory[index]) {
+            next[index] = { ply: index + 1, color: moveHistory[index].color, grade: 'Book', expectedPointsLoss: null }
+          }
+        })
+        return next
+      })
+      if (bookPrefixes.at(-1) && pendingLiveReviewRef.current?.ply === cursor) pendingLiveReviewRef.current = null
     }).catch(() => {
       if (!cancelled) setOpening(null)
     })
@@ -953,6 +964,9 @@ export default function App() {
     botThinkingRef.current = false
     setBotThinking(false)
     setGameReview(null)
+    setLiveMoveGrades([])
+    pendingLiveReviewRef.current = null
+    engineLinesRef.current = []
     setPgnHeaders({})
     setPgnComments([])
     const next = new Chess()
@@ -1019,6 +1033,9 @@ export default function App() {
     try {
       cancelReview(false)
       setGameReview(null)
+      setLiveMoveGrades([])
+      pendingLiveReviewRef.current = null
+      engineLinesRef.current = []
       setPgnHeaders({})
       setPgnComments([])
       const next = new Chess(editorFen)
@@ -1063,6 +1080,9 @@ export default function App() {
     try {
       cancelReview(false)
       setGameReview(null)
+      setLiveMoveGrades([])
+      pendingLiveReviewRef.current = null
+      engineLinesRef.current = []
       const loaded = new Chess()
       loaded.loadPgn(pgnText, { strict: false })
       const headers = loaded.getHeaders()
@@ -1178,6 +1198,11 @@ export default function App() {
   }).join(' ')
 
   const pvLines = engineLines.slice(0, multiPv)
+  const liveGradesAtCursor = liveMoveGrades.slice(0, cursor)
+  const whiteLiveAccuracy = gameReview?.whiteAccuracy ?? accuracyFromMoves(liveGradesAtCursor, 'w')
+  const blackLiveAccuracy = gameReview?.blackAccuracy ?? accuracyFromMoves(liveGradesAtCursor, 'b')
+  const whiteLiveElo = estimateGameElo(whiteLiveAccuracy)
+  const blackLiveElo = estimateGameElo(blackLiveAccuracy)
   const status = statusFor(game)
   const navItems: { id: AppPage; label: string; icon: string }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
@@ -1331,6 +1356,12 @@ export default function App() {
             <input type="range" min="100" max="3000" step="50" value={autoElo} onChange={(event) => setAutoElo(Number(event.target.value))} />
           </label>
           <label className="tools-toggle premove-toggle"><input type="checkbox" checked={showPremoves} onChange={(event) => setShowPremoves(event.target.checked)} /> Orange premove predictions</label>
+          <div className="tools-live-stats">
+            <div className="tools-live-heading">LIVE GAME ESTIMATES <span>{liveGradesAtCursor.filter((item) => item?.expectedPointsLoss !== null).length} rated</span></div>
+            <div className="tools-live-player"><strong>White</strong><span>{whiteLiveAccuracy === null ? '—' : whiteLiveAccuracy + '%'} accuracy</span><b>{whiteLiveElo === null ? '—' : whiteLiveElo + ' ELO'}</b></div>
+            <div className="tools-live-player"><strong>Black</strong><span>{blackLiveAccuracy === null ? '—' : blackLiveAccuracy + '%'} accuracy</span><b>{blackLiveElo === null ? '—' : blackLiveElo + ' ELO'}</b></div>
+            <small>Approximate game-only rating estimate, not an official rating.</small>
+          </div>
           <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Predicted premove</span></div>
           <p>Opponent strength is approximate. Predictions are engine continuations, not guaranteed moves.</p>
         </div>}
@@ -1343,6 +1374,13 @@ export default function App() {
             <div className="eval-white" style={{ height: evalHeight + '%' }} />
             <span className="eval-label">{scoreText}</span>
           </div>
+          <div className="board-coordinate-wrap">
+            <div className="file-coordinates" aria-hidden="true">
+              {(flipped ? 'HGFEDCBA' : 'ABCDEFGH').split('').map((file) => <span key={file}>{file}</span>)}
+            </div>
+            <div className="rank-coordinates" aria-hidden="true">
+              {(flipped ? '12345678' : '87654321').split('').map((rank) => <span key={rank}>{rank}</span>)}
+            </div>
           <div className="board-frame">
             <div className="chessboard" ref={boardRef} />
             <div className="square-overlay threat-overlay" aria-hidden="true">
@@ -1389,11 +1427,6 @@ export default function App() {
               </div>
             )}
           </div>
-          <div className="board-quick-controls" aria-label="Board controls">
-            <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}><BoardActionIcon name="undo" /></button>
-            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
-            <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
-            <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
           </div>
         </div>
 
@@ -1407,6 +1440,12 @@ export default function App() {
               <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
             </div>
           </div>
+          {mode === 'board' && <div className="panel-board-actions" aria-label="Board controls">
+            <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}><BoardActionIcon name="undo" /></button>
+            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
+            <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
+            <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
+          </div>}
 
           {explorerOpen && mode !== 'edit' && (
             <section className="explorer-panel">
@@ -1614,11 +1653,6 @@ export default function App() {
                 {!pvLines.length && <p className="muted empty-state">{engineStatus === 'Engine unavailable' ? 'Engine could not start.' : 'Waiting for engine…'}</p>}
               </div>
 
-              <div className="game-actions">
-                <button onClick={() => gotoPly(cursor - 1)} disabled={cursor === 0 || botThinking}>Undo</button>
-                <button onClick={() => gotoPly(cursor + 1)} disabled={cursor >= moveHistory.length || botThinking}>Redo</button>
-                <button onClick={resetGame}>Restart</button>
-              </div>
               {autoPlay && <div className="autoplay-status">{botThinking ? 'Opponent is thinking…' : 'Auto Play enabled'} · {autoElo} ELO</div>}
 
               <div className="move-list board-moves">

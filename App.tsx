@@ -240,6 +240,7 @@ export default function App() {
   const groundRef = useRef<ReturnType<typeof Chessground> | null>(null)
   const engineRef = useRef<ChessEngine | null>(null)
   const engineLinesRef = useRef<EngineLine[]>([])
+  const engineLinesFenRef = useRef('')
   const pendingLiveReviewRef = useRef<PendingLiveReview | null>(null)
   const botEngineRef = useRef<ChessEngine | null>(null)
   const autoPlayRef = useRef(autoPlay)
@@ -378,7 +379,7 @@ export default function App() {
       ? (primaryLine.mate * (game.turn() === 'b' ? -1 : 1) > 0 ? 99 : 1)
       : 50 + primaryLine.score * (game.turn() === 'b' ? -1 : 1) * 9
     : 50
-  const evalHeight = Math.max(2, Math.min(98, whiteScore))
+  const evalHeight = Math.max(0, Math.min(100, whiteScore))
   const scoreText = scoreLabel(primaryLine, game.turn())
   const explorerMoves = moveHistory.slice(0, cursor).map((move) => move.from + move.to + (move.promotion ?? ''))
   const currentExplorerKey = explorerKey(rootFen, explorerMoves)
@@ -418,7 +419,9 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
-      const beforeLine = engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
+      const beforeLine = engineLinesFenRef.current === current.fen()
+        ? engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
+        : undefined
       humanColorRef.current = move.color
       botSuggestionModeRef.current = false
       const nextHistory = movesRef.current.slice(0, cursorRef.current)
@@ -777,7 +780,6 @@ export default function App() {
       if (!afterLine || afterLine.depth < 6) return
       const bestExpected = expectedPoints(pending.beforeLine, 'win')
       const actualExpected = expectedPoints(afterLine, 'loss')
-      if (bestExpected === null || actualExpected === null) return
       const loss = Math.max(0, Math.min(1, bestExpected - actualExpected))
       const afterPosition = new Chess(pending.afterFen)
       const canCapture = pending.move.piece !== 'p' && pending.move.piece !== 'k'
@@ -797,6 +799,7 @@ export default function App() {
     const offLines = engine.onLines((lines, searchedFen) => {
       if (reviewSessionRef.current?.active || searchedFen !== gameRef.current.fen()) return
       engineLinesRef.current = lines
+      engineLinesFenRef.current = searchedFen
       setEngineLines(lines)
       commitLiveGrade(searchedFen, lines)
     })
@@ -892,7 +895,9 @@ export default function App() {
           to: uci.slice(2, 4) as Square,
           ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
         })
-        const beforeLine = engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
+        const beforeLine = engineLinesFenRef.current === current.fen()
+          ? engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
+          : undefined
         const bestUci = beforeLine?.pv[0]
         const history = movesRef.current.slice(0, cursorRef.current)
         history.push(move)
@@ -996,6 +1001,7 @@ export default function App() {
     groundRef.current?.setAutoShapes([])
     const timer = window.setTimeout(() => {
       engineLinesRef.current = []
+      engineLinesFenRef.current = ''
       engine.analyze(game.fen(), depth, premoveEnabled ? Math.max(multiPv, 4) : multiPv)
     }, 100)
     return () => window.clearTimeout(timer)
@@ -1259,6 +1265,8 @@ export default function App() {
   }).join(' ')
 
   const gradeForPly = (ply: number) => gameReview?.moves[ply - 1] ?? liveMoveGrades[ply - 1]
+  const currentMoveGrade = cursor > 0 ? gradeForPly(cursor) : null
+  const currentMoveDestination = cursor > 0 ? moveHistory[cursor - 1]?.to : undefined
   const pvLines = engineLines.slice(0, multiPv)
   const liveGradesAtCursor = liveMoveGrades.slice(0, cursor)
   const whiteLiveAccuracy = gameReview?.whiteAccuracy ?? accuracyFromMoves(liveGradesAtCursor, 'w')
@@ -1471,6 +1479,16 @@ export default function App() {
                 const row = flipped ? rank : 9 - rank
                 return <span key={'next-' + square} style={{ gridColumn: column, gridRow: row }} />
               })}
+            </div>}
+            {currentMoveGrade && currentMoveDestination && <div className="square-overlay grade-marker-overlay" aria-hidden="true">
+              <span
+                className={'board-grade-marker grade-' + currentMoveGrade.grade.toLowerCase().replaceAll(' ', '-')}
+                style={{
+                  gridColumn: flipped ? 9 - (currentMoveDestination.charCodeAt(0) - 96) : currentMoveDestination.charCodeAt(0) - 96,
+                  gridRow: flipped ? Number(currentMoveDestination[1]) : 9 - Number(currentMoveDestination[1]),
+                }}
+                title={currentMoveGrade.grade}
+              >{gradeCode(currentMoveGrade.grade)}</span>
             </div>}
             {mode === 'edit' && placeMode && (
               <div
@@ -1740,11 +1758,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gameReview?.moves[pair.whitePly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.whitePly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.whitePly - 1].grade}>{gradeCode(gameReview.moves[pair.whitePly - 1].grade)}</small>}
+                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}>{gradeCode(gradeForPly(pair.whitePly)!.grade)}</small>}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gameReview?.moves[pair.blackPly - 1] && <small className={`move-grade grade-${gameReview.moves[pair.blackPly - 1].grade.toLowerCase()}`} title={gameReview.moves[pair.blackPly - 1].grade}>{gradeCode(gameReview.moves[pair.blackPly - 1].grade)}</small>}
+                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}>{gradeCode(gradeForPly(pair.blackPly)!.grade)}</small>}
                     </button>
                   </div>
                 ))}

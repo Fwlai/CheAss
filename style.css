@@ -1552,3 +1552,39 @@ select, input, textarea {
     height: min(calc(88vw - 16px), calc(100dvh - 260px));
   }
 }
+
+
+/* Premove is a first-class board action, not an item buried in Tools. */
+.analysis-shell .panel-board-actions {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.analysis-shell .panel-board-actions .premove-action {
+  min-width: 0;
+  padding: 0 7px;
+  color: #d6c6a9;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .15px;
+  white-space: nowrap;
+}
+.analysis-shell .panel-board-actions .premove-action.active {
+  color: #21180d;
+  background: #e9a14b;
+  border-color: #f0b76d;
+  box-shadow: 0 0 0 2px #e9a14b22, inset 0 1px #ffdda6;
+}
+.analysis-shell .panel-board-actions .premove-action.active:active {
+  background: #d98b36;
+}
+.analysis-shell .tools-legend .legend-dot.grey {
+  background: #c4c9c4;
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .panel-board-actions {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .analysis-shell .panel-board-actions .premove-action {
+    font-size: 10px;
+    padding: 0 4px;
+  }
+}

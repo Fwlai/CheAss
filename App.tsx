@@ -933,6 +933,7 @@ export default function App() {
               ...(queuedReply.length > 4 ? { promotion: queuedReply[4] as PieceSymbol } : {}),
             })
             if (reply) {
+              engineLinesRef.current = []
               makeMoveRef.current(reply.from, reply.to, reply.promotion, true)
             } else {
               pendingAutoPremoveFenRef.current = next.fen()

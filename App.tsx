@@ -759,11 +759,7 @@ export default function App() {
     const engine = new ChessEngine()
     engineRef.current = engine
     const offReady = engine.onReady(() => {
-      setEngineStatus('Ready')
-      if (modeRef.current !== 'edit') {
-        engineLinesRef.current = []
-        engine.analyze(fenRef.current, depthRef.current, multiPvRef.current)
-      }
+      if (modeRef.current === 'edit') setEngineStatus('Ready')
     })
     const commitLiveGrade = (searchedFen: string, lines: EngineLine[]) => {
       const pending = pendingLiveReviewRef.current

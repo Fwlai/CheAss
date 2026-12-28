@@ -347,7 +347,7 @@ export default function App() {
       : 50 + primaryLine.score * (game.turn() === 'b' ? -1 : 1) * 9
     : 50
   const evalHeight = Math.max(2, Math.min(98, whiteScore))
-  const scoreText = scoreLabel(primaryLine, 'w')
+  const scoreText = scoreLabel(primaryLine, game.turn())
   const explorerMoves = moveHistory.slice(0, cursor).map((move) => move.from + move.to + (move.promotion ?? ''))
   const currentExplorerKey = explorerKey(rootFen, explorerMoves)
   const explorerStale = explorerDataKey !== currentExplorerKey

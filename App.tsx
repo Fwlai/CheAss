@@ -238,7 +238,7 @@ export default function App() {
   const [moveHistory, setMoveHistory] = useState<Move[]>([])
   const [cursor, setCursor] = useState(0)
   const [flipped, setFlipped] = useState(false)
-  const [depth, setDepth] = useState(14)
+  const [depth, setDepth] = useState(() => { try { const saved = Number(localStorage.getItem('cheass:engine-depth')); return Number.isFinite(saved) && saved >= 8 && saved <= 22 ? saved : 14 } catch { return 14 } })
   const [toolsOpen, setToolsOpen] = useState(false)
   const [autoPlay, setAutoPlay] = useState(false)
   const [autoElo, setAutoElo] = useState(1200)
@@ -246,7 +246,7 @@ export default function App() {
   const [premoveQueue, setPremoveQueue] = useState<QueuedPremove[]>([])
   const [botThinking, setBotThinking] = useState(false)
   const [threatSquares, setThreatSquares] = useState<string[]>([])
-  const [multiPv, setMultiPv] = useState(2)
+  const [multiPv, setMultiPv] = useState(() => { try { const saved = Number(localStorage.getItem('cheass:engine-lines')); return Number.isInteger(saved) && saved >= 1 && saved <= 3 ? saved : 2 } catch { return 2 } })
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
   const [engineStatus, setEngineStatus] = useState('Loading engine')
   const [pgnText, setPgnText] = useState('')
@@ -336,12 +336,34 @@ export default function App() {
   }, [boardTheme])
 
   useEffect(() => {
+    try {
+      localStorage.setItem('cheass:engine-depth', String(depth))
+      localStorage.setItem('cheass:engine-lines', String(multiPv))
+    } catch { /* settings remain active for this session */ }
+  }, [depth, multiPv])
+
+  useEffect(() => {
     if (!authUser || !supabase) {
       setSavedGames(readLocalSavedGames())
       return
     }
     let active = true
     void (async () => {
+      const localGames = readLocalSavedGames()
+      if (localGames.length) {
+        const { data: existing, error: existingError } = await supabase.from('saved_games').select('pgn')
+        if (!active) return
+        if (!existingError) {
+          const known = new Set((existing ?? []).map((item) => item.pgn))
+          const pending = localGames.filter((item) => !known.has(item.pgn))
+          if (pending.length) {
+            const { error: syncError } = await supabase.from('saved_games').insert(pending.map((item) => ({ user_id: authUser.id, title: item.title, pgn: item.pgn })))
+            if (!syncError) { try { localStorage.removeItem('cheass:saved-games:v1') } catch { /* local copy can remain */ } }
+          } else {
+            try { localStorage.removeItem('cheass:saved-games:v1') } catch { /* local copy can remain */ }
+          }
+        }
+      }
       const { data, error: loadError } = await supabase.from('saved_games').select('id,title,pgn,created_at').order('created_at', { ascending: false })
       if (!active || loadError || !data) return
       const rows: SavedGame[] = data.map((item) => {

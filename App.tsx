@@ -946,6 +946,7 @@ export default function App() {
     botArrowRef.current = null
     lastBotMoveRef.current = null
     const nextPly = Math.max(0, Math.min(movesRef.current.length, ply))
+    humanColorRef.current = nextPly > 0 ? movesRef.current[nextPly - 1].color : 'w'
     const next = replay(rootFenRef.current, movesRef.current, nextPly)
     cursorRef.current = nextPly
     gameRef.current = next
@@ -1036,6 +1037,9 @@ export default function App() {
       setPgnHeaders({})
       setPgnComments([])
       const next = new Chess(editorFen)
+      setLiveMoveGrades([])
+      pendingLiveReviewRef.current = null
+      engineLinesRef.current = []
       rootFenRef.current = editorFen
       movesRef.current = []
       cursorRef.current = 0
@@ -1355,7 +1359,7 @@ export default function App() {
           </label>
           <label className="tools-toggle premove-toggle"><input type="checkbox" checked={showPremoves} onChange={(event) => setShowPremoves(event.target.checked)} /> Orange premove predictions</label>
           <div className="tools-live-stats">
-            <div className="tools-live-heading">LIVE GAME ESTIMATES <span>{liveGradesAtCursor.filter((item) => item?.expectedPointsLoss !== null).length} rated</span></div>
+            <div className="tools-live-heading">LIVE GAME ESTIMATES <span>{liveGradesAtCursor.filter((item) => item !== null && item.expectedPointsLoss !== null).length} rated</span></div>
             <div className="tools-live-player"><strong>White</strong><span>{whiteLiveAccuracy === null ? '—' : whiteLiveAccuracy + '%'} accuracy</span><b>{whiteLiveElo === null ? '—' : whiteLiveElo + ' ELO'}</b></div>
             <div className="tools-live-player"><strong>Black</strong><span>{blackLiveAccuracy === null ? '—' : blackLiveAccuracy + '%'} accuracy</span><b>{blackLiveElo === null ? '—' : blackLiveElo + ' ELO'}</b></div>
             <small>Approximate game-only rating estimate, not an official rating.</small>

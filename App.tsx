@@ -915,13 +915,38 @@ export default function App() {
         lastBotMoveRef.current = bestUci && bestUci.slice(0, 4) !== uci.slice(0, 4)
           ? { from: bestUci.slice(0, 2), to: bestUci.slice(2, 4) }
           : null
-        pendingAutoPremoveFenRef.current = premoveEnabledRef.current ? next.fen() : null
-        botSuggestionModeRef.current = true
+        const matchingBranch = premoveEnabledRef.current
+          ? engineLinesRef.current.find((line) => line.pv[0]?.slice(0, 4) === uci.slice(0, 4))
+          : undefined
+        const queuedReply = matchingBranch?.pv[1]
+        pendingAutoPremoveFenRef.current = premoveEnabledRef.current && !queuedReply ? next.fen() : null
+        botSuggestionModeRef.current = !premoveEnabledRef.current
         groundRef.current?.setAutoShapes([
           ...mainShapesRef.current,
           ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
         ] as never)
-        opponent.analyze(next.fen(), 14, 1)
+        if (queuedReply && queuedReply.length >= 4) {
+          try {
+            const reply = new Chess(next.fen()).move({
+              from: queuedReply.slice(0, 2) as Square,
+              to: queuedReply.slice(2, 4) as Square,
+              ...(queuedReply.length > 4 ? { promotion: queuedReply[4] as PieceSymbol } : {}),
+            })
+            if (reply) {
+              makeMoveRef.current(reply.from, reply.to, reply.promotion, true)
+            } else {
+              pendingAutoPremoveFenRef.current = next.fen()
+              botSuggestionModeRef.current = false
+              opponent.analyze(next.fen(), 14, 1)
+            }
+          } catch {
+            pendingAutoPremoveFenRef.current = next.fen()
+            botSuggestionModeRef.current = false
+            opponent.analyze(next.fen(), 14, 1)
+          }
+        } else if (!premoveEnabledRef.current) {
+          opponent.analyze(next.fen(), 14, 1)
+        }
       } catch {
         setError('The opponent engine returned an illegal move. Restart the position and try again.')
       }
@@ -974,6 +999,7 @@ export default function App() {
     botSuggestionModeRef.current = false
     botArrowRef.current = null
     lastBotMoveRef.current = null
+    pendingAutoPremoveFenRef.current = null
     const nextPly = Math.max(0, Math.min(movesRef.current.length, ply))
     humanColorRef.current = nextPly > 0 ? movesRef.current[nextPly - 1].color : 'w'
     const next = replay(rootFenRef.current, movesRef.current, nextPly)
@@ -990,6 +1016,7 @@ export default function App() {
     botSuggestionModeRef.current = false
     botThinkingRef.current = false
     setBotThinking(false)
+    pendingAutoPremoveFenRef.current = null
     setGameReview(null)
     setLiveMoveGrades([])
     pendingLiveReviewRef.current = null

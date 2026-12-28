@@ -238,7 +238,7 @@ export default function App() {
   const [moveHistory, setMoveHistory] = useState<Move[]>([])
   const [cursor, setCursor] = useState(0)
   const [flipped, setFlipped] = useState(false)
-  const [depth, setDepth] = useState(() => { try { const saved = Number(localStorage.getItem('cheass:engine-depth')); return Number.isFinite(saved) && saved >= 8 && saved <= 22 ? saved : 14 } catch { return 14 } })
+  const [depth, setDepth] = useState(() => { try { const saved = Number(localStorage.getItem('cheass:engine-depth')); return Number.isFinite(saved) && saved >= 8 && saved <= 20 ? saved : 14 } catch { return 14 } })
   const [toolsOpen, setToolsOpen] = useState(false)
   const [autoPlay, setAutoPlay] = useState(false)
   const [autoElo, setAutoElo] = useState(1200)
@@ -1327,6 +1327,13 @@ export default function App() {
     return output.pgn()
   }
 
+  const copyFen = async () => {
+    try {
+      await navigator.clipboard.writeText(modeRef.current === 'edit' ? editorFenRef.current : gameRef.current.fen())
+      setError('')
+    } catch { setError('Could not copy the current FEN.') }
+  }
+
   const copyPgn = async (annotated = false) => {
     try {
       await navigator.clipboard.writeText(buildPgn(annotated))
@@ -1549,7 +1556,7 @@ export default function App() {
                 <div className="page-heading"><h1>Settings</h1></div>
                 <div className="settings-list settings-controls">
                   <label><span>Board theme</span><select value={boardTheme} onChange={(event) => setBoardTheme(event.target.value as BoardTheme)}><option value="green">Forest green</option><option value="wood">Wood</option><option value="blue">Slate blue</option></select></label>
-                  <label><span>Analysis depth <b>{depth}</b></span><input type="range" min="8" max="22" value={depth} onChange={(event) => setDepth(Number(event.target.value))} /></label>
+                  <label><span>Analysis depth <b>{depth}</b></span><input type="range" min="8" max="20" value={depth} onChange={(event) => setDepth(Number(event.target.value))} /></label>
                   <label><span>Engine variations</span><select value={multiPv} onChange={(event) => setMultiPv(Number(event.target.value))}><option value={1}>1 line</option><option value={2}>2 lines</option><option value={3}>3 lines</option></select></label>
                   <div className="settings-account"><span>Account</span><strong>{authUser?.email || 'Guest session'}</strong>{authUser ? <button className="danger-action" onClick={() => void signOut()}>Sign out</button> : <button onClick={() => { setAuthMode('signin'); setPage('signin') }}>Sign in</button>}</div>
                 </div>
@@ -1598,6 +1605,7 @@ export default function App() {
         </div>
         {toolsOpen && <div className="analysis-tools-popover">
           <div className="tools-title">Analysis tools</div>
+          <div className="tools-export-actions"><button onClick={() => void copyFen()}>Copy FEN</button><button onClick={() => void copyPgn(false)}>Copy PGN</button></div>
           <label className="tools-toggle"><input type="checkbox" checked={autoPlay} onChange={(event) => setAutoPlay(event.target.checked)} /> Auto Play</label>
           <label className="tools-elo">Opponent strength <strong>{autoElo} ELO</strong>
             <input type="range" min="100" max="3000" step="50" value={autoElo} onChange={(event) => setAutoElo(Number(event.target.value))} />
@@ -1724,6 +1732,7 @@ export default function App() {
               <span className="panel-subtitle">{mode === 'edit' ? 'BUILD A POSITION' : mode === 'pgn' ? 'PGN WORKSPACE' : status.toUpperCase()}</span>
             </div>
             <div className="panel-heading-actions">
+              {mode !== 'edit' && <button className={explorerOpen ? 'explorer-trigger active' : 'explorer-trigger'} onClick={() => explorerOpen ? setExplorerOpen(false) : void loadExplorer()}>{explorerOpen ? 'Hide Explorer' : 'Explorer'}</button>}
               <span className={'engine-status' + (engineStatus === 'Ready' ? ' ready' : '')}>{mode === 'edit' ? 'EDITOR' : engineStatus}</span>
             </div>
           </div>

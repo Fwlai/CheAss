@@ -761,7 +761,7 @@ export default function App() {
   }, [page])
 
   useEffect(() => {
-    if (page !== 'analysis' || !autoPlay) {
+    if (page !== 'analysis' || !autoPlay || mode !== 'board') {
       botEngineRef.current?.stop()
       botThinkingRef.current = false
       setBotThinking(false)
@@ -833,7 +833,7 @@ export default function App() {
       botEngineRef.current = null
       botThinkingRef.current = false
     }
-  }, [page, autoPlay])
+  }, [page, autoPlay, mode])
 
   useEffect(() => {
     if (page === 'analysis' && autoPlay && !botThinking) botEngineRef.current?.setStrength(autoElo)
@@ -859,6 +859,10 @@ export default function App() {
   }, [gameFen, depth, multiPv, mode, game])
 
   const gotoPly = (ply: number) => {
+    botEngineRef.current?.stop()
+    botSuggestionModeRef.current = false
+    botArrowRef.current = null
+    lastBotMoveRef.current = null
     const nextPly = Math.max(0, Math.min(movesRef.current.length, ply))
     const next = replay(rootFenRef.current, movesRef.current, nextPly)
     cursorRef.current = nextPly

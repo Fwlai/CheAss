@@ -106,7 +106,7 @@ function terminalWdl(game: Chess): [number, number, number] | null {
 
 function gradeCode(grade: MoveGrade) {
   const codes: Record<MoveGrade, string> = {
-    Best: '✓', Excellent: '!', Good: '',
+    Best: '✓', Brilliant: '!!', Excellent: '!', Good: '',
     Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—', Book: 'BK', 'Missed Win': 'MW',
   }
   return codes[grade]
@@ -569,7 +569,7 @@ export default function App() {
 
     session.active = false
     reviewSessionRef.current = null
-    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn), session.bookFlags))
+    setGameReview(buildGameReview(session.moves, session.results, session.positions.map((position) => position.turn), session.bookFlags, session.positions.map((position) => position.fen)))
     setReviewProgress(null)
     setReviewing(false)
     setEngineStatus('Ready')

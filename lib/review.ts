@@ -67,7 +67,7 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[],
         const legalReplies = afterPosition.moves({ verbose: true })
         const opponentCanTake = legalReplies.some((reply) => reply.to === move.to && Boolean(reply.captured))
         const bestReply = positions[index + 1]?.pv[0]
-        const engineDeclinesCapture = Boolean(bestReply) && bestReply.slice(2, 4) !== move.to
+        const engineDeclinesCapture = bestReply !== undefined && bestReply.length >= 4 && bestReply.slice(2, 4) !== move.to
         brilliant = opponentCanTake && engineDeclinesCapture
       } catch {
         brilliant = false

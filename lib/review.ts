@@ -1,7 +1,7 @@
-import type { Move } from 'chess.js'
+import { Chess, type Move } from 'chess.js'
 import type { EngineLine } from './engine'
 
-export type MoveGrade = 'Book' | 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder' | 'Missed Win' | 'Unrated'
+export type MoveGrade = 'Book' | 'Brilliant' | 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder' | 'Missed Win' | 'Unrated'
 
 export type MoveReview = {
   ply: number
@@ -41,7 +41,7 @@ function sideAccuracy(moves: MoveReview[], color: 'w' | 'b') {
   return Math.round(Math.max(0, Math.min(1, 1 - averageLoss)) * 100)
 }
 
-export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[], bookFlags: boolean[] = []): GameReview {
+export function buildGameReview(moves: Move[], positions: (EngineLine | null)[], turns: ('w' | 'b')[], bookFlags: boolean[] = [], positionFens: string[] = []): GameReview {
   const reviewed: MoveReview[] = moves.map((move, index) => {
     const before = positions[index]?.wdl
     const after = positions[index + 1]?.wdl
@@ -57,10 +57,22 @@ export function buildGameReview(moves: Move[], positions: (EngineLine | null)[],
     const actualExpected = expectedPoints(after, 'loss')
     const loss = Math.max(0, Math.min(1, bestExpected - actualExpected))
     const missedWin = bestExpected >= 0.90 && actualExpected < 0.80 && loss >= 0.10
+    let brilliant = false
+    const afterFen = positionFens[index + 1]
+    if (!missedWin && loss < 0.002 && afterFen && move.piece !== 'p') {
+      try {
+        const afterPosition = new Chess(afterFen)
+        const attackers = afterPosition.attackers(move.to, move.color === 'w' ? 'b' : 'w')
+        const defenders = afterPosition.attackers(move.to, move.color)
+        brilliant = attackers.length > 0 && defenders.length === 0
+      } catch {
+        brilliant = false
+      }
+    }
     return {
       ply: index + 1,
       color: move.color,
-      grade: missedWin ? 'Missed Win' : classifyExpectedPointsLoss(loss),
+      grade: missedWin ? 'Missed Win' : brilliant ? 'Brilliant' : classifyExpectedPointsLoss(loss),
       expectedPointsLoss: loss,
     }
   })

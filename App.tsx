@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
 import { buildGameReview, classifyExpectedPointsLoss, type GameReview, type MoveGrade, type MoveReview } from './lib/review'
 import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePercentages, type ExplorerData } from './lib/explorer'
+import BotsDirectory from './BotsDirectory'
+import BotGame from './src/BotGame'
+import { createCustomBot, loadBotProfiles, persistBotProfiles, type BotProfile } from './src/lib/bots'
+import { supabase } from './src/lib/supabase'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
-type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more'
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more' | 'bot-game'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -18,6 +22,16 @@ type ReviewPosition = { fen: string; turn: 'w' | 'b'; terminalWdl: [number, numb
 type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; bookFlags: boolean[]; index: number; depth: number }
 type PendingLiveReview = { ply: number; move: Move; afterFen: string; beforeLine: EngineLine }
 type QueuedPremove = { from: string; to: string; promotion?: PieceSymbol }
+type SavedGame = { id: string; title: string; pgn: string; created_at: string; moveCount: number }
+type BoardTheme = 'green' | 'wood' | 'blue'
+
+function readLocalSavedGames(): SavedGame[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('cheass:saved-games:v1') || '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is SavedGame => Boolean(item) && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.pgn === 'string').map((item) => ({ ...item, created_at: typeof item.created_at === 'string' ? item.created_at : new Date().toISOString(), moveCount: typeof item.moveCount === 'number' ? item.moveCount : 0 }))
+  } catch { return [] }
+}
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const GLYPHS: Record<string, string> = {
@@ -205,7 +219,18 @@ export default function App() {
     window.history.pushState({ cheassPage: nextPage }, '', window.location.href)
     setPageState(nextPage)
   }
-  const [authNotice, setAuthNotice] = useState(false)
+  const [authNotice, setAuthNotice] = useState('')
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [authEmail, setAuthEmail] = useState('')
+  const [authPassword, setAuthPassword] = useState('')
+  const [authLoading, setAuthLoading] = useState(false)
+  const [authUser, setAuthUser] = useState<{ id: string; email?: string } | null>(null)
+  const [bots, setBots] = useState<BotProfile[]>(() => loadBotProfiles())
+  const [selectedBot, setSelectedBot] = useState<BotProfile | null>(null)
+  const [savedGames, setSavedGames] = useState<SavedGame[]>(() => readLocalSavedGames())
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>(() => {
+    try { const saved = localStorage.getItem('cheass:board-theme'); return saved === 'wood' || saved === 'blue' ? saved : 'green' } catch { return 'green' }
+  })
   const [mode, setMode] = useState<Mode>('board')
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(orientation: landscape) and (hover: none) and (pointer: coarse)').matches)
   const [game, setGame] = useState(() => new Chess())
@@ -279,6 +304,60 @@ export default function App() {
   const reviewSessionRef = useRef<ReviewSession | null>(null)
   const explorerAbortRef = useRef<AbortController | null>(null)
   const onGroundMoveRef = useRef<(from: string, to: string) => void>(() => undefined)
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      const user = data.session?.user
+      setAuthUser(user ? { id: user.id, email: user.email } : null)
+      if (user) setPageState('home')
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const user = session?.user
+      setAuthUser(user ? { id: user.id, email: user.email } : null)
+      if (event === 'SIGNED_IN') setPageState('home')
+    })
+    return () => { active = false; subscription.unsubscribe() }
+  }, [])
+
+  useEffect(() => { persistBotProfiles(bots) }, [bots])
+
+  useEffect(() => {
+    const themes: Record<BoardTheme, { light: string; dark: string }> = {
+      green: { light: '#dce2d2', dark: '#7e957d' },
+      wood: { light: '#e5c7a2', dark: '#a06b44' },
+      blue: { light: '#dce5ee', dark: '#7894b4' },
+    }
+    document.documentElement.style.setProperty('--light-square', themes[boardTheme].light)
+    document.documentElement.style.setProperty('--dark-square', themes[boardTheme].dark)
+    try { localStorage.setItem('cheass:board-theme', boardTheme) } catch { /* settings remain active for this session */ }
+  }, [boardTheme])
+
+  useEffect(() => {
+    if (!authUser || !supabase) {
+      setSavedGames(readLocalSavedGames())
+      return
+    }
+    let active = true
+    void (async () => {
+      const { data, error: loadError } = await supabase.from('saved_games').select('id,title,pgn,created_at').order('created_at', { ascending: false })
+      if (!active || loadError || !data) return
+      const rows: SavedGame[] = data.map((item) => {
+        let moveCount = 0
+        try { const parsed = new Chess(); parsed.loadPgn(item.pgn); moveCount = parsed.history().length } catch { /* keep malformed legacy entries visible */ }
+        return { id: item.id, title: item.title, pgn: item.pgn, created_at: item.created_at, moveCount }
+      })
+      setSavedGames(rows)
+    })()
+    return () => { active = false }
+  }, [authUser?.id])
+
+  useEffect(() => {
+    if (authUser) return
+    try { localStorage.setItem('cheass:saved-games:v1', JSON.stringify(savedGames)) } catch { /* browser storage may be full */ }
+  }, [savedGames, authUser])
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -1270,13 +1349,91 @@ export default function App() {
   const whiteLiveElo = estimateGameElo(whiteLiveAccuracy, ratedLiveMoves)
   const blackLiveElo = estimateGameElo(blackLiveAccuracy, ratedLiveMoves)
   const status = statusFor(game)
-  const navItems: { id: AppPage; label: string; icon: string }[] = [
-    { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'analysis', label: 'Analysis', icon: 'analysis' },
-    { id: 'games', label: 'Games', icon: 'games' },
-    { id: 'bots', label: 'Bots', icon: 'bots' },
-    { id: 'more', label: 'More', icon: 'more' },
-  ]
+  const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) { setAuthNotice('Supabase is not configured on this deployment.'); return }
+    setAuthLoading(true)
+    setAuthNotice('')
+    try {
+      const result = authMode === 'signup'
+        ? await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword })
+        : await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword })
+      if (result.error) throw result.error
+      if (authMode === 'signup' && !result.data.session) {
+        setAuthNotice('Account created. Check your email to confirm the address, then sign in.')
+      } else {
+        setAuthNotice('')
+        setPage('home')
+      }
+    } catch (error) {
+      setAuthNotice(error instanceof Error ? error.message : 'Authentication failed. Try again.')
+    } finally { setAuthLoading(false) }
+  }
+
+  const signOut = async () => {
+    if (supabase) await supabase.auth.signOut()
+    setAuthUser(null)
+    setPage('home')
+  }
+
+  const addBotProfile = (name: string, rating: number, description: string) => {
+    setBots((current) => [...current, createCustomBot(name, rating, description)])
+  }
+  const removeBotProfile = (id: string) => setBots((current) => current.filter((bot) => bot.id !== id))
+  const startBotGame = (bot: BotProfile) => { setSelectedBot(bot); setPage('bot-game') }
+
+  const saveCurrentGame = async () => {
+    if (!moveHistory.length) { setError('Make at least one move before saving a game.'); return }
+    const pgn = buildPgn(false)
+    const title = pgnHeaders.Event?.trim() || 'Game · ' + new Date().toLocaleString()
+    if (authUser && supabase) {
+      const { data, error: saveError } = await supabase.from('saved_games').insert({ user_id: authUser.id, title, pgn }).select('id,title,pgn,created_at').single()
+      if (saveError || !data) { setError(saveError?.message || 'Could not save this game.'); return }
+      setSavedGames((current) => [{ ...data, moveCount: moveHistory.length }, ...current])
+    } else {
+      const item: SavedGame = { id: Date.now().toString(36), title, pgn, created_at: new Date().toISOString(), moveCount: moveHistory.length }
+      setSavedGames((current) => [item, ...current])
+    }
+    setError('Game saved.')
+  }
+
+  const loadSavedGame = (saved: SavedGame) => {
+    try {
+      const loaded = new Chess()
+      loaded.loadPgn(saved.pgn, { strict: false })
+      const headers = loaded.getHeaders()
+      const start = headers.FEN || START_FEN
+      const history = loaded.history({ verbose: true })
+      clearPremoveQueue()
+      cancelReview(false)
+      setGameReview(null)
+      setLiveMoveGrades([])
+      pendingLiveReviewRef.current = null
+      engineLinesRef.current = []
+      setPgnHeaders(headers)
+      setPgnComments(loaded.getComments())
+      rootFenRef.current = start
+      movesRef.current = history
+      cursorRef.current = history.length
+      gameRef.current = loaded
+      setRootFen(start)
+      setMoveHistory(history)
+      setCursor(history.length)
+      setGame(loaded)
+      setMode('pgn')
+      setPage('analysis')
+      setPanelOpen(true)
+      setError('')
+    } catch { setError('This saved PGN could not be opened.') }
+  }
+
+  const deleteSavedGame = async (saved: SavedGame) => {
+    if (authUser && supabase) {
+      const { error: deleteError } = await supabase.from('saved_games').delete().eq('id', saved.id)
+      if (deleteError) { setError(deleteError.message); return }
+    }
+    setSavedGames((current) => current.filter((item) => item.id !== saved.id))
+  }
 
   const openAnalysis = (nextMode: Mode = 'board') => {
     if (nextMode === 'edit') beginEdit()
@@ -1290,26 +1447,29 @@ export default function App() {
       <main className="welcome-screen">
         <div className="welcome-brand">cheass<span>.</span></div>
         <div className="welcome-actions">
-          <button className="welcome-primary" onClick={() => { setAuthNotice(false); setPage('signin') }}>Sign in</button>
+          <button className="welcome-primary" onClick={() => { setAuthNotice(''); setAuthMode('signin'); setPage('signin') }}>Sign in</button>
           <button className="welcome-secondary" onClick={() => setPage('home')}>Continue as guest</button>
         </div>
       </main>
     )
   }
 
+  if (page === 'bot-game' && selectedBot) return <BotGame bot={selectedBot} onExit={() => setPage('bots')} />
+
   if (page === 'signin') {
     return (
       <main className="welcome-screen">
         <button className="back-button" onClick={() => setPage('welcome')} aria-label="Back">‹</button>
-        <div className="signin-card">
+        <form className="signin-card signin-form" onSubmit={handleAuthSubmit}>
           <div className="welcome-brand">cheass<span>.</span></div>
-          <h1>Sign in</h1>
-          <label>Email<input type="email" autoComplete="email" placeholder="name@example.com" /></label>
-          <label>Password<input type="password" autoComplete="current-password" placeholder="••••••••" /></label>
-          <button className="welcome-primary" onClick={() => setAuthNotice(true)}>Sign in</button>
-          {authNotice && <p className="auth-notice">Supabase Auth is not connected yet.</p>}
-          <button className="welcome-secondary" onClick={() => setPage('home')}>Continue as guest</button>
-        </div>
+          <h1>{authMode === 'signup' ? 'Create account' : 'Sign in'}</h1>
+          <label>Email<input type="email" autoComplete="email" placeholder="name@example.com" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label>
+          <label>Password<input type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} placeholder="At least 6 characters" minLength={6} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} required /></label>
+          <button className="welcome-primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
+          {authNotice && <p className="auth-notice">{authNotice}</p>}
+          <button className="welcome-secondary" type="button" onClick={() => { setAuthMode(authMode === 'signup' ? 'signin' : 'signup'); setAuthNotice('') }}>{authMode === 'signup' ? 'Already have an account? Sign in' : 'Create an account'}</button>
+          <button className="welcome-secondary" type="button" onClick={() => setPage('home')}>Continue as guest</button>
+        </form>
       </main>
     )
   }
@@ -1329,28 +1489,27 @@ export default function App() {
                 <div className="home-grid">
                   <button className="home-tile tile-featured" onClick={() => openAnalysis()}><span className="tile-art"><NavIcon name="analysis" /></span><span className="tile-copy"><strong>Analysis</strong><small>Open the board</small></span></button>
                   <button className="home-tile" onClick={() => setPage('bots')}><span className="tile-art"><NavIcon name="bots" /></span><span className="tile-copy"><strong>Bots</strong><small>Play a game</small></span></button>
-                  <button className="home-tile" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span className="tile-art"><span className="tile-letter">PGN</span></span><span className="tile-copy"><strong>Import game</strong><small>Review a PGN</small></span></button>
-                  <button className="home-tile" onClick={() => openAnalysis('edit')}><span className="tile-art"><span className="tile-letter">＋</span></span><span className="tile-copy"><strong>Board editor</strong><small>Set up a position</small></span></button>
+                  <button className="home-tile" onClick={() => setPage('games')}><span className="tile-art"><NavIcon name="games" /></span><span className="tile-copy"><strong>Games</strong><small>Saved games</small></span></button>
+                  <button className="home-tile" onClick={() => setPage('more')}><span className="tile-art"><NavIcon name="more" /></span><span className="tile-copy"><strong>More</strong><small>Settings and tools</small></span></button>
                 </div>
               </>
             )}
             {page === 'games' && (
               <>
-                <div className="page-heading"><h1>Games</h1><button className="icon-button" aria-label="Import PGN" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>＋</button></div>
-                <div className="empty-page"><span className="empty-page-icon">▤</span><h2>Saved games</h2><button className="welcome-secondary" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>Import PGN</button></div>
+                <div className="page-heading"><div><h1>Games</h1><p>Your saved analysis and imported games.</p></div><button className="icon-button" aria-label="Import PGN" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>＋</button></div>
+                {savedGames.length ? <div className="saved-games-list">{savedGames.map((saved) => <article className="saved-game-card" key={saved.id}><div className="saved-game-copy"><strong>{saved.title}</strong><small>{saved.moveCount} plies · {new Date(saved.created_at).toLocaleDateString()}</small></div><div className="saved-game-actions"><button onClick={() => loadSavedGame(saved)}>Open</button><button className="danger-action" onClick={() => void deleteSavedGame(saved)}>Delete</button></div></article>)}</div> : <div className="empty-page"><span className="empty-page-icon">▤</span><h2>No saved games yet</h2><p>Save a game from Analysis or import a PGN to get started.</p><button className="welcome-secondary" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>Import PGN</button></div>}
+                <p className="saved-games-footnote">{authUser ? 'Saved games sync with your account.' : 'Guest games stay on this device. Sign in to sync them with your account.'}</p>
               </>
             )}
-            {page === 'bots' && (
-              <>
-                <div className="page-heading"><h1>Bots</h1></div>
-                <div className="empty-page"><span className="empty-page-icon">◈</span><h2>Bots</h2></div>
-              </>
-            )}
+            {page === 'bots' && <BotsDirectory bots={bots} onAdd={addBotProfile} onRemove={removeBotProfile} onPlay={startBotGame} />}
             {page === 'more' && (
               <>
                 <div className="page-heading"><h1>More</h1></div>
                 <div className="more-list">
+                  <button onClick={() => setPage('games')}><span>Saved games</span><span>›</span></button>
+                  <button onClick={() => setPage('bots')}><span>Play bots</span><span>›</span></button>
                   <button onClick={() => setPage('settings')}><span>Settings</span><span>›</span></button>
+                  <button onClick={() => { setAuthMode('signin'); setPage('signin') }}><span>{authUser?.email || 'Account'}</span><span>›</span></button>
                   <button onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}><span>Import PGN</span><span>›</span></button>
                   <button onClick={() => openAnalysis('edit')}><span>Board editor</span><span>›</span></button>
                 </div>
@@ -1359,24 +1518,16 @@ export default function App() {
             {page === 'settings' && (
               <>
                 <div className="page-heading"><h1>Settings</h1></div>
-                <div className="settings-list">
-                  <div><span>Appearance</span></div>
-                  <div><span>Board</span></div>
-                  <div><span>Engine</span></div>
-                  <div><span>Account</span></div>
+                <div className="settings-list settings-controls">
+                  <label><span>Board theme</span><select value={boardTheme} onChange={(event) => setBoardTheme(event.target.value as BoardTheme)}><option value="green">Forest green</option><option value="wood">Wood</option><option value="blue">Slate blue</option></select></label>
+                  <label><span>Analysis depth <b>{depth}</b></span><input type="range" min="8" max="22" value={depth} onChange={(event) => setDepth(Number(event.target.value))} /></label>
+                  <label><span>Engine variations</span><select value={multiPv} onChange={(event) => setMultiPv(Number(event.target.value))}><option value={1}>1 line</option><option value={2}>2 lines</option><option value={3}>3 lines</option><option value={4}>4 lines</option></select></label>
+                  <div className="settings-account"><span>Account</span><strong>{authUser?.email || 'Guest session'}</strong>{authUser ? <button className="danger-action" onClick={() => void signOut()}>Sign out</button> : <button onClick={() => { setAuthMode('signin'); setPage('signin') }}>Sign in</button>}</div>
                 </div>
               </>
             )}
           </section>
         </div>
-        <nav className="bottom-nav" aria-label="Main navigation">
-          {navItems.map((item) => (
-            <button key={item.id} className={(page === item.id || (page === 'settings' && item.id === 'more')) ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id || (page === 'settings' && item.id === 'more') ? 'page' : undefined}>
-              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
-              <span className="bottom-nav-label">{item.label}</span>
-            </button>
-          ))}
-        </nav>
       </main>
     )
   }
@@ -1398,6 +1549,7 @@ export default function App() {
           ))}
         </nav>
         <div className="top-actions">
+          {moveHistory.length > 0 && <button className="save-game-action" title="Save game" onClick={() => void saveCurrentGame()}>Save</button>}
           <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
           <button className={toolsOpen ? 'panel-toggle active' : 'panel-toggle'} title="Tools" aria-label="Tools" onClick={() => setToolsOpen((value) => !value)}>Tools</button>
           <button title="Fullscreen landscape" aria-label="Fullscreen landscape" onClick={async () => {

@@ -101,9 +101,14 @@ function threatenedSquares(game: Chess) {
 }
 
 function expectedPoints(line: EngineLine, result: 'win' | 'loss') {
-  if (!line.wdl) return null
-  const [win, draw, loss] = line.wdl
-  return (result === 'win' ? win : loss) / 1000 + draw / 2000
+  if (line.wdl) {
+    const [win, draw, loss] = line.wdl
+    return (result === 'win' ? win : loss) / 1000 + draw / 2000
+  }
+  const sideToMoveExpected = line.mate !== null
+    ? (line.mate > 0 ? 0.99 : line.mate < 0 ? 0.01 : 0.5)
+    : 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, line.score)) / 1.65))
+  return result === 'win' ? sideToMoveExpected : 1 - sideToMoveExpected
 }
 
 function accuracyFromMoves(moves: (MoveReview | null)[], color: 'w' | 'b') {

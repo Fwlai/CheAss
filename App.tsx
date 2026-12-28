@@ -699,7 +699,7 @@ export default function App() {
       selectable: { enabled: !reviewOnly && (!botThinking || queueing) },
       drawable: { enabled: false, visible: true, brushes: { orange: { key: 'o', color: '#e9a14b', opacity: 1, lineWidth: 10 } } },
     } as never)
-  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking, premoveEnabled, premoveQueue])
+  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking, premoveEnabled, premoveQueue, page])
 
   useEffect(() => {
     let cancelled = false
@@ -982,6 +982,7 @@ export default function App() {
       offLines()
       offBest()
       offError()
+      if (reviewSessionRef.current?.active) cancelReview(false)
       engine.dispose()
       engineRef.current = null
     }
@@ -1102,7 +1103,7 @@ export default function App() {
       engine.analyze(game.fen(), depth, multiPv)
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [gameFen, depth, multiPv, premoveEnabled, mode, game])
+  }, [gameFen, depth, multiPv, premoveEnabled, mode, game, page])
 
   const gotoPly = (ply: number) => {
     clearPremoveQueue()

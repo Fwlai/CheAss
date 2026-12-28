@@ -1259,7 +1259,7 @@ export default function App() {
           <label className="tools-toggle premove-toggle"><input type="checkbox" checked={showPremoves} onChange={(event) => setShowPremoves(event.target.checked)} /> Orange premove predictions</label>
           <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Predicted premove</span></div>
           <p>Opponent strength is approximate. Predictions are engine continuations, not guaranteed moves.</p>
-        </div>
+        </div>}
       </header>
 
       <div className="analysis-layout">
@@ -1320,7 +1320,8 @@ export default function App() {
             <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
             <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
             <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
-          </div>        </div>
+          </div>
+        </div>
 
         <aside className="side-panel">
           <div className="panel-heading">

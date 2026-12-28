@@ -319,6 +319,29 @@ export default function App() {
   useEffect(() => {
     setThreatSquares(threatenedSquares(game))
   }, [gameFen, game])
+
+  useEffect(() => {
+    if (page !== 'analysis' || mode === 'edit') return
+    const shapes = engineLines
+      .filter((line) => line.multipv < 3)
+      .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
+      .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+    const humanColor = humanColorRef.current
+    const premoveIndex = autoPlay && humanColor
+      ? (game.turn() === humanColor ? 2 : 1)
+      : 2
+    const premoveShapes = showPremoves
+      ? engineLines.slice(0, 2)
+        .map((line) => enginePremoveArrow(gameFen, line, premoveIndex))
+        .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+      : []
+    mainShapesRef.current = [...shapes, ...premoveShapes]
+    groundRef.current?.setAutoShapes([
+      ...mainShapesRef.current,
+      ...(botArrowRef.current ? [botArrowRef.current] : []),
+      ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
+    ] as never)
+  }, [engineLines, gameFen, autoPlay, showPremoves, page, mode])
   const primaryLine = engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
   const whiteScore = primaryLine
     ? primaryLine.mate !== null
@@ -705,25 +728,6 @@ export default function App() {
     const offLines = engine.onLines((lines) => {
       if (reviewSessionRef.current?.active) return
       setEngineLines(lines)
-      const shapes = lines
-        .filter((line) => line.multipv < 3)
-        .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
-        .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-      const humanColor = humanColorRef.current
-      const premoveIndex = autoPlayRef.current && humanColor
-        ? (gameRef.current.turn() === humanColor ? 2 : 1)
-        : 2
-      const premoveShapes = showPremovesRef.current
-        ? lines.slice(0, 2)
-          .map((line) => enginePremoveArrow(gameRef.current.fen(), line, premoveIndex))
-          .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-        : []
-      mainShapesRef.current = [...shapes, ...premoveShapes]
-      groundRef.current?.setAutoShapes([
-        ...mainShapesRef.current,
-        ...(botArrowRef.current ? [botArrowRef.current] : []),
-        ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
-      ] as never)
     })
     const offBest = engine.onBestMove((_move, lines) => {
       const session = reviewSessionRef.current

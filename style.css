@@ -1528,3 +1528,27 @@ select, input, textarea {
   }
   .analysis-shell .panel-board-actions button { height: 34px; }
 }
+
+
+/* Keep the evaluation rail flush with the playable 8x8 area, not the label gutter. */
+.analysis-shell .board-zone { padding-bottom: 0 !important; }
+.analysis-shell .eval-track {
+  height: min(calc(100dvh - 86px), calc(100vw - 360px));
+  min-height: 0;
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-coordinate-wrap .board-frame {
+    width: min(calc(100dvh - 88px), calc(100vw - 263px));
+  }
+  .analysis-shell .eval-track {
+    height: min(calc(100dvh - 88px), calc(100vw - 263px));
+  }
+}
+@media (orientation: portrait) {
+  .analysis-shell .board-coordinate-wrap .board-frame {
+    width: min(calc(88vw - 16px), calc(100dvh - 260px));
+  }
+  .analysis-shell .eval-track {
+    height: min(calc(88vw - 16px), calc(100dvh - 260px));
+  }
+}

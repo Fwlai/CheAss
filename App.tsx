@@ -152,7 +152,6 @@ export default function App() {
   const [autoPlay, setAutoPlay] = useState(false)
   const [autoElo, setAutoElo] = useState(1200)
   const [botThinking, setBotThinking] = useState(false)
-  const [lastBotMove, setLastBotMove] = useState<{ from: string; to: string } | null>(null)
   const [threatSquares, setThreatSquares] = useState<string[]>([])
   const [multiPv, setMultiPv] = useState(1)
   const [engineLines, setEngineLines] = useState<EngineLine[]>([])
@@ -338,7 +337,8 @@ export default function App() {
       setGame(next)
       setPendingPromotion(null)
       setError('')
-      setLastBotMove(null)
+      lastBotMoveRef.current = null
+      botArrowRef.current = null
       if (autoPlayRef.current && !next.isGameOver()) {
         botThinkingRef.current = true
         setBotThinking(true)
@@ -637,7 +637,7 @@ export default function App() {
     if (page !== 'analysis' || mode !== 'board' || cursor !== moveHistory.length || moveHistory.length === 0) return
     if (engineStatus === 'Loading engine' || engineStatus === 'Engine unavailable') return
     runReview(Math.min(depth, 10))
-  }, [moveHistory, cursor, mode, page])
+  }, [moveHistory, cursor, mode, page, engineStatus, depth])
 
   useEffect(() => () => explorerAbortRef.current?.abort(), [])
 
@@ -739,7 +739,6 @@ export default function App() {
         setGame(next)
         const actual = { from: move.from, to: move.to }
         lastBotMoveRef.current = actual
-        setLastBotMove(actual)
         groundRef.current?.setAutoShapes([
           ...mainShapesRef.current,
           ...(botArrowRef.current ? [botArrowRef.current] : []),
@@ -817,7 +816,6 @@ export default function App() {
     setPendingPromotion(null)
     botThinkingRef.current = false
     setBotThinking(false)
-    setLastBotMove(null)
     lastBotMoveRef.current = null
     botArrowRef.current = null
     setError('')

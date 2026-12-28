@@ -1670,3 +1670,118 @@ select, input, textarea {
     font-size: 9px;
   }
 }
+
+
+/* Final board layout: controls use the reserved side gutter in landscape,
+   and return below the board in portrait. */
+.analysis-shell .board-zone {
+  padding: 0 !important;
+  overflow: visible;
+}
+.analysis-shell .eval-track {
+  background: #171b17 !important;
+  border: 1px solid #596052;
+  box-shadow: inset 0 0 0 1px #0008;
+}
+.analysis-shell .eval-white {
+  background: #edf0e8 !important;
+  transition: height .28s cubic-bezier(.2,.7,.2,1);
+}
+.analysis-shell .board-quick-controls {
+  position: static !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  flex: none;
+  flex-direction: column;
+  align-self: center;
+  justify-content: center;
+  width: auto;
+  max-width: none;
+  margin: 0 0 0 8px;
+  padding: 6px;
+  gap: 7px;
+}
+.analysis-shell .board-quick-controls button {
+  flex: none;
+  width: 43px;
+  height: 41px;
+}
+.analysis-shell .board-quick-controls .premove-action {
+  width: 57px;
+  min-height: 34px;
+  padding: 0 3px;
+  font-size: 9px;
+}
+.analysis-shell .grade-marker-overlay {
+  z-index: 16;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+}
+.analysis-shell .board-grade-marker {
+  justify-self: end;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  margin: 2px;
+  padding: 0 3px;
+  border-radius: 5px;
+  border: 1px solid #1118;
+  color: #fff;
+  background: #344b39;
+  box-shadow: 0 1px 4px #0009;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 1px 2px #0008;
+}
+.analysis-shell .board-grade-marker.grade-brilliant { background: #1d9a63; color: #fff; }
+.analysis-shell .board-grade-marker.grade-best { background: #4b9b64; }
+.analysis-shell .board-grade-marker.grade-excellent { background: #4c8b59; }
+.analysis-shell .board-grade-marker.grade-good { background: #667b52; }
+.analysis-shell .board-grade-marker.grade-inaccuracy { background: #c28a36; }
+.analysis-shell .board-grade-marker.grade-mistake { background: #d66b37; }
+.analysis-shell .board-grade-marker.grade-blunder { background: #c34242; }
+.analysis-shell .board-grade-marker.grade-book { background: #62718d; }
+.analysis-shell .board-grade-marker.grade-missed-win { background: #9a5c9b; }
+@media (orientation: portrait) {
+  .analysis-shell .board-zone {
+    flex-direction: column;
+    gap: 0;
+    overflow: visible;
+  }
+  .analysis-shell .board-quick-controls {
+    flex-direction: row;
+    margin: 10px 0 0;
+    max-width: calc(100vw - 20px);
+    gap: 7px;
+  }
+  .analysis-shell .board-quick-controls button {
+    width: 48px;
+    height: 42px;
+  }
+  .analysis-shell .board-quick-controls .premove-action {
+    width: 68px;
+    min-height: 42px;
+    font-size: 10px;
+  }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .analysis-shell .board-quick-controls {
+    margin-left: 6px;
+    gap: 5px;
+    padding: 4px;
+  }
+  .analysis-shell .board-quick-controls button {
+    width: 39px;
+    height: 37px;
+  }
+  .analysis-shell .board-quick-controls .premove-action {
+    width: 52px;
+    min-height: 33px;
+    font-size: 8px;
+  }
+}

@@ -1203,3 +1203,5 @@ select, input, textarea {
   mix-blend-mode: difference;
   text-shadow: 0 0 2px #000, 0 0 4px #000;
 }
+
+.analysis-shell .grade-brilliant { background: #355b42; color: #b7efc5; box-shadow: inset 0 0 0 1px #78b98b66; }

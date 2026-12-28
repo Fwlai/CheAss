@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Chessground } from '@lichess-org/chessground'
 import { ChessEngine, type EngineLine } from './lib/engine'
@@ -132,6 +132,39 @@ function NavIcon({ name }: { name: string }) {
   return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
 }
 
+
+function BoardActionIcon({ name }: { name: 'undo' | 'redo' | 'restart' | 'flip' | 'fullscreen' | 'panel' }) {
+  const paths: Record<typeof name, ReactNode> = {
+    undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h9a7 7 0 0 1 0 14h-2" /></>,
+    redo: <><path d="m15 4 5 5-5 5" /><path d="M20 9h-9a7 7 0 0 0 0 14h2" /></>,
+    restart: <><path d="M20 7v5h-5" /><path d="M20 12a8 8 0 1 0 1 4" /></>,
+    flip: <><path d="M4 8h16M4 8l3-3M4 8l3 3" /><path d="M20 16H4m16 0-3-3m3 3-3 3" /></>,
+    fullscreen: <><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></>,
+    panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></>,
+  }
+  return <svg className="board-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+}
+
+function enginePremoveArrow(fen: string, line: EngineLine, plyIndex: number) {
+  if (line.pv.length <= plyIndex) return null
+  const position = new Chess(fen)
+  let move: Move | null = null
+  try {
+    for (let index = 0; index <= plyIndex; index += 1) {
+      const uci = line.pv[index]
+      if (!uci || uci.length < 4) return null
+      move = position.move({
+        from: uci.slice(0, 2) as Square,
+        to: uci.slice(2, 4) as Square,
+        ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
+      })
+    }
+  } catch {
+    return null
+  }
+  return move ? { orig: move.from, dest: move.to, brush: 'orange' } : null
+}
+
 export default function App() {
   const [page, setPageState] = useState<AppPage>('welcome')
   const setPage = (nextPage: AppPage) => {
@@ -151,6 +184,7 @@ export default function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const [autoPlay, setAutoPlay] = useState(false)
   const [autoElo, setAutoElo] = useState(1200)
+  const [showPremoves, setShowPremoves] = useState(true)
   const [botThinking, setBotThinking] = useState(false)
   const [threatSquares, setThreatSquares] = useState<string[]>([])
   const [multiPv, setMultiPv] = useState(2)
@@ -183,6 +217,8 @@ export default function App() {
   const autoPlayRef = useRef(autoPlay)
   const autoEloRef = useRef(autoElo)
   const botThinkingRef = useRef(false)
+  const humanColorRef = useRef<'w' | 'b' | null>(null)
+  const botSuggestionModeRef = useRef(false)
   const mainShapesRef = useRef<unknown[]>([])
   const botArrowRef = useRef<unknown | null>(null)
   const lastBotMoveRef = useRef<{ from: string; to: string } | null>(null)
@@ -327,6 +363,8 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
+      humanColorRef.current = move.color
+      botSuggestionModeRef.current = false
       const nextHistory = movesRef.current.slice(0, cursorRef.current)
       nextHistory.push(move)
       movesRef.current = nextHistory
@@ -357,6 +395,17 @@ export default function App() {
     }
     makeMove(from, to)
   }
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void }
+        orientation.unlock?.()
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  }, [])
 
   useEffect(() => {
     if (page !== 'analysis') return
@@ -658,7 +707,16 @@ export default function App() {
         .filter((line) => line.multipv < 3)
         .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
         .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-      mainShapesRef.current = shapes
+      const humanColor = humanColorRef.current
+      const premoveIndex = autoPlay && humanColor
+        ? (gameRef.current.turn() === humanColor ? 2 : 1)
+        : 2
+      const premoveShapes = showPremoves
+        ? lines.slice(0, 2)
+          .map((line) => enginePremoveArrow(gameRef.current.fen(), line, premoveIndex))
+          .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+        : []
+      mainShapesRef.current = [...shapes, ...premoveShapes]
       groundRef.current?.setAutoShapes([
         ...mainShapesRef.current,
         ...(botArrowRef.current ? [botArrowRef.current] : []),
@@ -709,6 +767,7 @@ export default function App() {
     botEngineRef.current = opponent
     const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
     const offBotLines = opponent.onLines((lines) => {
+      if (!botSuggestionModeRef.current) return
       const best = lines.find((line) => line.multipv === 1)
       botArrowRef.current = best ? engineArrow(best, 'green') : null
       groundRef.current?.setAutoShapes([
@@ -718,6 +777,10 @@ export default function App() {
       ] as never)
     })
     const offBest = opponent.onBestMove((uci) => {
+      if (botSuggestionModeRef.current) {
+        botSuggestionModeRef.current = false
+        return
+      }
       botThinkingRef.current = false
       setBotThinking(false)
       if (!uci || uci === '(none)') return
@@ -739,11 +802,12 @@ export default function App() {
         setGame(next)
         const actual = { from: move.from, to: move.to }
         lastBotMoveRef.current = actual
+        botSuggestionModeRef.current = true
         groundRef.current?.setAutoShapes([
           ...mainShapesRef.current,
-          ...(botArrowRef.current ? [botArrowRef.current] : []),
           { orig: move.from, dest: move.to, brush: 'paleGrey' },
         ] as never)
+        opponent.analyze(next.fen(), 14, 1)
       } catch {
         setError('The opponent engine returned an illegal move. Restart the position and try again.')
       }
@@ -761,6 +825,7 @@ export default function App() {
       offError()
       opponent.dispose()
       botArrowRef.current = null
+      botSuggestionModeRef.current = false
       botEngineRef.current = null
       botThinkingRef.current = false
     }
@@ -802,6 +867,7 @@ export default function App() {
   const resetGame = () => {
     cancelReview(false)
     botEngineRef.current?.stop()
+    botSuggestionModeRef.current = false
     botThinkingRef.current = false
     setBotThinking(false)
     setGameReview(null)
@@ -821,6 +887,7 @@ export default function App() {
     setBotThinking(false)
     lastBotMoveRef.current = null
     botArrowRef.current = null
+    humanColorRef.current = null
     setError('')
   }
 
@@ -1158,15 +1225,22 @@ export default function App() {
           ))}
         </nav>
         <div className="top-actions">
-          <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
+          <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
           <button className={toolsOpen ? 'panel-toggle active' : 'panel-toggle'} title="Tools" aria-label="Tools" onClick={() => setToolsOpen((value) => !value)}>Tools</button>
-          <button title="Fullscreen" aria-label="Fullscreen" onClick={async () => {
+          <button title="Fullscreen landscape" aria-label="Fullscreen landscape" onClick={async () => {
             try {
-              if (document.fullscreenElement) await document.exitFullscreen()
-              else await document.querySelector('.analysis-shell')?.requestFullscreen()
+              if (document.fullscreenElement) {
+                await document.exitFullscreen()
+                return
+              }
+              const shell = document.querySelector('.analysis-shell') as HTMLElement | null
+              if (!shell?.requestFullscreen) throw new Error('Fullscreen unavailable')
+              await shell.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+              const orientation = screen.orientation as ScreenOrientation & { lock?: (value: 'landscape') => Promise<void> }
+              try { await orientation.lock?.('landscape') } catch { setError('Fullscreen opened, but this browser cannot lock landscape orientation.') }
             } catch { setError('Fullscreen is not supported by this browser.') }
-          }}>⛶</button>
-          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" onClick={() => setPanelOpen((value) => !value)}>▤</button>
+          }}><BoardActionIcon name="fullscreen" /></button>
+          <button className={panelOpen ? 'panel-toggle active' : 'panel-toggle'} title={panelOpen ? 'Hide analysis panel' : 'Show analysis panel'} aria-label="Toggle analysis panel" aria-expanded={panelOpen} onClick={() => setPanelOpen((value) => !value)}><BoardActionIcon name="panel" /></button>
         </div>
         {toolsOpen && <div className="analysis-tools-popover">
           <div className="tools-title">Analysis tools</div>
@@ -1174,7 +1248,9 @@ export default function App() {
           <label className="tools-elo">Opponent strength <strong>{autoElo} ELO</strong>
             <input type="range" min="100" max="3000" step="50" value={autoElo} onChange={(event) => setAutoElo(Number(event.target.value))} />
           </label>
-          <p>Approximate playing strength. This is not an exact online rating.</p>
+          <label className="tools-toggle premove-toggle"><input type="checkbox" checked={showPremoves} onChange={(event) => setShowPremoves(event.target.checked)} /> Orange premove predictions</label>
+          <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Predicted premove</span></div>
+          <p>Opponent strength is approximate. Predictions are engine continuations, not guaranteed moves.</p>
         </div>
       </header>
 
@@ -1232,12 +1308,11 @@ export default function App() {
             )}
           </div>
           <div className="board-quick-controls" aria-label="Board controls">
-            <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}>↶</button>
-            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}>↷</button>
-            <button title="Restart" aria-label="Restart" onClick={resetGame}>⟲</button>
-            <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}>⇅</button>
-          </div>
-        </div>
+            <button title="Undo" aria-label="Undo" disabled={cursor === 0 || botThinking} onClick={() => gotoPly(cursor - 1)}><BoardActionIcon name="undo" /></button>
+            <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
+            <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
+            <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
+          </div>        </div>
 
         <aside className="side-panel">
           <div className="panel-heading">

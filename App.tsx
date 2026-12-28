@@ -452,7 +452,7 @@ export default function App() {
         },
       },
       selectable: { enabled: true },
-      drawable: { enabled: false, visible: true },
+      drawable: { enabled: false, visible: true, brushes: { orange: { key: 'o', color: '#e9a14b', opacity: 1, lineWidth: 10 } } },
     } as never)
 
     groundRef.current = api
@@ -499,7 +499,7 @@ export default function App() {
             events: { after: (from: string, to: string) => onGroundMoveRef.current(from, to) },
           },
       selectable: { enabled: !reviewOnly && !botThinking },
-      drawable: { enabled: false, visible: true },
+      drawable: { enabled: false, visible: true, brushes: { orange: { key: 'o', color: '#e9a14b', opacity: 1, lineWidth: 10 } } },
     } as never)
   }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking])
 

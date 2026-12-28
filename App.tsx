@@ -761,7 +761,7 @@ export default function App() {
     const offReady = engine.onReady(() => {
       if (modeRef.current === 'edit') setEngineStatus('Ready')
     })
-    const commitLiveGrade = (searchedFen: string, lines: EngineLine[]) => {
+    const commitLiveGrade = (searchedFen: string, lines: EngineLine[], finalize = false) => {
       const pending = pendingLiveReviewRef.current
       if (!pending || pending.afterFen !== searchedFen) return
       const afterLine = lines.find((line) => line.multipv === 1) ?? lines[0]
@@ -783,7 +783,7 @@ export default function App() {
         next[pending.ply - 1] = review
         return next
       })
-      pendingLiveReviewRef.current = null
+      if (finalize) pendingLiveReviewRef.current = null
     }
     const offLines = engine.onLines((lines, searchedFen) => {
       if (reviewSessionRef.current?.active || searchedFen !== gameRef.current.fen()) return
@@ -799,7 +799,7 @@ export default function App() {
         setReviewProgress({ done: session.index, total: session.positions.length })
         advanceReview()
       } else {
-        commitLiveGrade(searchedFen, lines)
+        commitLiveGrade(searchedFen, lines, true)
         setEngineStatus('Ready')
       }
     })

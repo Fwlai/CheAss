@@ -1521,7 +1521,7 @@ export default function App() {
                 <div className="settings-list settings-controls">
                   <label><span>Board theme</span><select value={boardTheme} onChange={(event) => setBoardTheme(event.target.value as BoardTheme)}><option value="green">Forest green</option><option value="wood">Wood</option><option value="blue">Slate blue</option></select></label>
                   <label><span>Analysis depth <b>{depth}</b></span><input type="range" min="8" max="22" value={depth} onChange={(event) => setDepth(Number(event.target.value))} /></label>
-                  <label><span>Engine variations</span><select value={multiPv} onChange={(event) => setMultiPv(Number(event.target.value))}><option value={1}>1 line</option><option value={2}>2 lines</option><option value={3}>3 lines</option><option value={4}>4 lines</option></select></label>
+                  <label><span>Engine variations</span><select value={multiPv} onChange={(event) => setMultiPv(Number(event.target.value))}><option value={1}>1 line</option><option value={2}>2 lines</option><option value={3}>3 lines</option></select></label>
                   <div className="settings-account"><span>Account</span><strong>{authUser?.email || 'Guest session'}</strong>{authUser ? <button className="danger-action" onClick={() => void signOut()}>Sign out</button> : <button onClick={() => { setAuthMode('signin'); setPage('signin') }}>Sign in</button>}</div>
                 </div>
               </>
@@ -1919,14 +1919,6 @@ export default function App() {
         </aside>
       </section>
       </div>
-        <nav className="bottom-nav" aria-label="Main navigation">
-          {navItems.map((item) => (
-            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
-              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
-              <span className="bottom-nav-label">{item.label}</span>
-            </button>
-          ))}
-        </nav>
     </main>
   )
 }

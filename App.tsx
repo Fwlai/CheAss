@@ -134,12 +134,19 @@ function terminalWdl(game: Chess): [number, number, number] | null {
   return null
 }
 
-function gradeCode(grade: MoveGrade) {
-  const codes: Record<MoveGrade, string> = {
-    Best: '✓', Brilliant: '!!', Excellent: '!', Good: '',
-    Inaccuracy: '?!', Mistake: '?', Blunder: '??', Unrated: '—', Book: 'BK', 'Missed Win': 'MW',
+function gradeBadgePath(grade: MoveGrade): string | null {
+  const files: Partial<Record<MoveGrade, string>> = {
+    Best: 'best', Brilliant: 'brilliant', Excellent: 'excellent', Good: 'good',
+    Inaccuracy: 'inaccuracy', Mistake: 'mistake', Blunder: 'blunder',
+    Book: 'book', 'Missed Win': 'missed-win',
   }
-  return codes[grade]
+  const file = files[grade]
+  return file ? `/badges/classification-${file}.svg` : null
+}
+
+function GradeBadge({ grade, className = '' }: { grade: MoveGrade; className?: string }) {
+  const src = gradeBadgePath(grade)
+  return src ? <img className={className} src={src} alt={grade} title={grade} /> : null
 }
 
 function statusFor(game: Chess) {
@@ -1493,7 +1500,7 @@ export default function App() {
                   gridRow: flipped ? Number(currentMoveDestination[1]) : 9 - Number(currentMoveDestination[1]),
                 }}
                 title={currentMoveGrade.grade}
-              >{gradeCode(currentMoveGrade.grade)}</span>
+              ><GradeBadge grade={currentMoveGrade.grade} className="grade-badge board-grade-image" /></span>
             </div>}
             {mode === 'edit' && placeMode && (
               <div
@@ -1717,11 +1724,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing || botThinking} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}>{gradeCode(gradeForPly(pair.whitePly)!.grade)}</small>}
+                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}><GradeBadge grade={gradeForPly(pair.whitePly)!.grade} className="grade-badge" /></small>}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || botThinking || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}>{gradeCode(gradeForPly(pair.blackPly)!.grade)}</small>}
+                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}><GradeBadge grade={gradeForPly(pair.blackPly)!.grade} className="grade-badge" /></small>}
                     </button>
                   </div>
                 ))}
@@ -1763,11 +1770,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}>{gradeCode(gradeForPly(pair.whitePly)!.grade)}</small>}
+                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}><GradeBadge grade={gradeForPly(pair.whitePly)!.grade} className="grade-badge" /></small>}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}>{gradeCode(gradeForPly(pair.blackPly)!.grade)}</small>}
+                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}><GradeBadge grade={gradeForPly(pair.blackPly)!.grade} className="grade-badge" /></small>}
                     </button>
                   </div>
                 ))}

@@ -687,15 +687,19 @@ export default function App() {
     // Search the real opponent-to-move position. Keep the resulting FENs
     // so the actual reply can supply a pre-move evaluation before a queued move.
     const opponentPosition = new Chess(current.fen())
-    const scenarios: PremoveSearchScenario[] = opponentPosition.moves({ verbose: true }).map((move) => {
-      const afterReply = new Chess(opponentPosition.fen())
-      afterReply.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' })
-      return {
+    const scenarios: PremoveSearchScenario[] = opponentPosition.moves({ verbose: true })
+      .map((move) => {
+        const afterReply = new Chess(opponentPosition.fen())
+        afterReply.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' })
+        const priority = (move.promotion ? 4 : 0) + (move.captured ? 2 : 0) + (afterReply.isCheck() ? 3 : 0)
+        return { afterReply, priority }
+      })
+      .sort((a, b) => b.priority - a.priority)
+      .map(({ afterReply }) => ({
         fen: afterReply.fen(),
         legalUci: afterReply.moves({ verbose: true }).map(moveToUci),
         lines: [],
-      }
-    })
+      }))
 
     setPremoveAdvice([])
     if (!scenarios.length) {
@@ -711,7 +715,7 @@ export default function App() {
       scenarios,
       index: 0,
       lastLines: [],
-      depth: Math.max(6, Math.min(9, depthRef.current - 6)),
+      depth: Math.max(6, Math.min(7, depthRef.current - 8)),
     }
     premoveAnalysisRef.current = session
     setPremoveSearchProgress({ done: 0, total: scenarios.length })

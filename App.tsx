@@ -83,9 +83,10 @@ function moveToUci(move: Move) {
   return move.from + move.to + (move.promotion ?? '')
 }
 
-function scoreForPremove(line: EngineLine) {
-  if (line.mate !== null) return line.mate > 0 ? 20 : -20
-  return Math.max(-20, Math.min(20, line.score))
+function scoreForPremove(line: EngineLine, color: 'w' | 'b') {
+  const perspective = color === 'w' ? 1 : -1
+  if (line.mate !== null) return line.mate * perspective > 0 ? 20 : -20
+  return Math.max(-20, Math.min(20, line.score * perspective))
 }
 
 function rankPremoveScenarios(scenarios: PremoveSearchScenario[]): PremoveAdvice[] {
@@ -111,9 +112,9 @@ function rankPremoveScenarios(scenarios: PremoveSearchScenario[]): PremoveAdvice
       const line = scenario.lines.find((candidate) => candidate.pv[0]?.slice(0, 5) === uci)
       if (line) rankedCount += 1
       const floor = scenario.lines.length
-        ? Math.min(...scenario.lines.map(scoreForPremove)) - 0.65
+        ? Math.min(...scenario.lines.map((line) => scoreForPremove(line, 'w'))) - 0.65
         : -4
-      scores.push(!legal ? -20 : line ? scoreForPremove(line) : floor)
+      scores.push(!legal ? -20 : line ? scoreForPremove(line, scenario.fen.split(' ')[1] === 'w' ? 'w' : 'b') : floor)
 
       if (!san && legal) {
         try {
@@ -755,7 +756,7 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
-      const beforeLine = !premoveEnabledRef.current && engineLinesFenRef.current === current.fen()
+      const beforeLine = engineLinesFenRef.current === current.fen()
         ? engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
         : undefined
       humanColorRef.current = move.color

@@ -280,7 +280,7 @@ function PlayerModeControl({
     <div className={`player-mode-control ${kind} ${enabled ? 'active' : ''} ${expanded ? 'expanded' : ''} ${count ? 'has-queue' : ''}`}>
       <button type="button" className="player-mode-trigger" aria-expanded={expanded} aria-pressed={enabled} onClick={onToggle}>
         <span>{label}</span>
-        {enabled && <small className="player-mode-selected">{selectedColor === 'w' ? 'W' : 'B'}</small>}
+        {(enabled || Boolean(count)) && <small className="player-mode-selected">{selectedColor === 'w' ? 'W' : 'B'}</small>}
         {Boolean(count) && <small className="player-mode-count">{count}</small>}
       </button>
       <div className="player-mode-choices" aria-hidden={!expanded}>

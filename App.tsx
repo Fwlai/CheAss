@@ -742,9 +742,11 @@ export default function App() {
 
     // Every legal opponent reply is included. Larger reply trees use a shallower,
     // wider first pass so the mobile engine remains responsive.
-    const baseDepth = Math.max(6, Math.min(9, depthRef.current - 5))
+    const selectedElo = autoEloRef.current
+    const baseDepth = Math.max(7, Math.min(10, depthRef.current - 4))
+    const eloDepthScale = selectedElo < 1320 ? 0.4 + 0.6 * ((selectedElo - 100) / 1220) : 1
     const volumePenalty = scenarios.length > 72 ? 3 : scenarios.length > 40 ? 2 : scenarios.length > 24 ? 1 : 0
-    const searchDepth = Math.max(4, baseDepth - volumePenalty)
+    const searchDepth = Math.max(4, Math.round(baseDepth * eloDepthScale) - volumePenalty)
     const searchMultiPv = scenarios.length > 60 ? 4 : scenarios.length > 32 ? 5 : 6
 
     const session: PremoveSearchSession = {
@@ -763,7 +765,7 @@ export default function App() {
     premoveAnalysisRef.current = session
     setPremoveSearchProgress({ done: 0, total: scenarios.length * 2 })
     setEngineStatus(`Checking opponent replies 0/${scenarios.length}`)
-    engine.setStrength(autoEloRef.current)
+    engine.setPremoveStrength(autoEloRef.current)
     engine.analyze(scenarios[0].fen, session.depth, session.multiPv)
   }
 
@@ -2390,7 +2392,7 @@ export default function App() {
                           : 'No robust candidate found for this position.'}
                       </p>
                     )}
-                    <p className="premove-method-note">Every legal opponent reply is checked. The strongest queueable candidates are then scored separately in each resulting position. If a premove becomes illegal, it is treated as cancelled and the turn stays with you. The orange arrow marks the most reliable candidate at the selected ELO.</p>
+                    <p className="premove-method-note">Every legal opponent reply is checked. The strongest queueable candidates are then scored separately in each resulting position. If a premove becomes illegal, it is treated as cancelled and the turn stays with you. The orange arrow marks the most reliable candidate at the selected ELO. Below 1320, Stockfish strength is approximated with reduced search depth.</p>
                   </>
                 ) : (
                   <>

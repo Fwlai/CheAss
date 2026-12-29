@@ -25,6 +25,7 @@ export class ChessEngine {
   private ready = false
   private multiPv = 2
   private strengthElo: number | null = null
+  private premoveStrengthMode = false
   private searching = false
   private activeFen = ''
   private stopping = false
@@ -147,6 +148,15 @@ export class ChessEngine {
   }
 
   setStrength(elo: number) {
+    this.premoveStrengthMode = false
+    this.strengthElo = Math.max(100, Math.min(3000, Math.round(elo)))
+    if (!this.ready) return
+    if (this.searching) this.stop()
+    else this.applyStrength()
+  }
+
+  setPremoveStrength(elo: number) {
+    this.premoveStrengthMode = true
     this.strengthElo = Math.max(100, Math.min(3000, Math.round(elo)))
     if (!this.ready) return
     if (this.searching) this.stop()
@@ -167,7 +177,8 @@ export class ChessEngine {
       this.worker.postMessage('setoption name Skill Level value 20')
     } else {
       this.worker.postMessage('setoption name UCI_LimitStrength value false')
-      this.worker.postMessage('setoption name Skill Level value ' + Math.max(0, Math.min(20, Math.round((elo - 100) / 61))))
+      const skill = this.premoveStrengthMode ? 0 : Math.max(0, Math.min(20, Math.round((elo - 100) / 61)))
+      this.worker.postMessage('setoption name Skill Level value ' + skill)
     }
   }
 
@@ -209,6 +220,7 @@ export class ChessEngine {
   }
 
   setFullStrength() {
+    this.premoveStrengthMode = false
     this.strengthElo = null
     if (!this.worker || !this.ready) return
     if (this.searching) this.stop()

@@ -1231,6 +1231,8 @@ export default function App() {
     const opponent = new ChessEngine()
     botEngineRef.current = opponent
     const offReady = opponent.onReady(() => {
+      botThinkingRef.current = false
+      setBotThinking(false)
       opponent.setStrength(autoEloRef.current)
       const current = gameRef.current
       if (current.isGameOver()) return
@@ -1323,6 +1325,7 @@ export default function App() {
       botSuggestionModeRef.current = false
       botEngineRef.current = null
       botThinkingRef.current = false
+      setBotThinking(false)
     }
   }, [page, autoPlay, autoPlayColor, mode])
 

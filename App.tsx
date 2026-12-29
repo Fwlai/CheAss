@@ -83,8 +83,9 @@ function moveToUci(move: Move) {
   return move.from + move.to + (move.promotion ?? '')
 }
 
-function scoreForPremove(line: EngineLine, color: 'w' | 'b') {
-  const perspective = color === 'w' ? 1 : -1
+function scoreForPremove(line: EngineLine, fen: string, color: 'w' | 'b') {
+  const sideToMove = fen.split(' ')[1] === 'b' ? 'b' : 'w'
+  const perspective = sideToMove === color ? 1 : -1
   if (line.mate !== null) return line.mate * perspective > 0 ? 20 : -20
   return Math.max(-20, Math.min(20, line.score * perspective))
 }
@@ -112,9 +113,9 @@ function rankPremoveScenarios(scenarios: PremoveSearchScenario[], color: 'w' | '
       const line = scenario.lines.find((candidate) => candidate.pv[0]?.slice(0, 5) === uci)
       if (line) rankedCount += 1
       const floor = scenario.lines.length
-        ? Math.min(...scenario.lines.map((line) => scoreForPremove(line, color))) - 0.65
+        ? Math.min(...scenario.lines.map((line) => scoreForPremove(line, scenario.fen, color))) - 0.65
         : -4
-      scores.push(!legal ? -20 : line ? scoreForPremove(line, color) : floor)
+      scores.push(!legal ? -20 : line ? scoreForPremove(line, scenario.fen, color) : floor)
 
       if (!san && legal) {
         try {

@@ -24,7 +24,7 @@ type PendingLiveReview = { ply: number; move: Move; afterFen: string; beforeLine
 type QueuedPremove = { from: string; to: string; promotion?: PieceSymbol }
 type PremoveAdvice = { uci: string; san: string; score: number; legalCount: number; rankedCount: number; total: number }
 type PremoveSearchScenario = { fen: string; legalUci: string[]; lines: EngineLine[] }
-type PremoveSearchSession = { active: boolean; color: 'w' | 'b'; scenarios: PremoveSearchScenario[]; index: number; lastLines: EngineLine[]; depth: number }
+type PremoveSearchSession = { active: boolean; color: 'w' | 'b'; rootFen: string; scenarios: PremoveSearchScenario[]; index: number; lastLines: EngineLine[]; depth: number }
 type SavedGame = { id: string; title: string; pgn: string; created_at: string; moveCount: number }
 type BoardTheme = 'green' | 'wood' | 'blue'
 
@@ -90,13 +90,20 @@ function scoreForPremove(line: EngineLine, fen: string, color: 'w' | 'b') {
   return Math.max(-20, Math.min(20, line.score * perspective))
 }
 
-function rankPremoveScenarios(scenarios: PremoveSearchScenario[], color: 'w' | 'b'): PremoveAdvice[] {
-  if (!scenarios.length) return []
+function rankPremoveScenarios(scenarios: PremoveSearchScenario[], color: 'w' | 'b', rootFen: string): PremoveAdvice[] {
+  const root = new Chess(rootFen)
+  const usableScenarios = scenarios.filter((scenario) => {
+    try { return new Chess(scenario.fen).turn() === color } catch { return false }
+  })
+  if (!usableScenarios.length || root.turn() === color) return []
+
   const candidates = new Set<string>()
-  for (const scenario of scenarios) {
+  for (const scenario of usableScenarios) {
     for (const line of scenario.lines) {
       const uci = line.pv[0]
-      if (uci?.length >= 4) candidates.add(uci.slice(0, 5))
+      if (!uci || uci.length < 4) continue
+      const origin = root.get(uci.slice(0, 2) as Square)
+      if (origin?.color === color) candidates.add(uci.slice(0, 5))
     }
   }
 
@@ -107,14 +114,13 @@ function rankPremoveScenarios(scenarios: PremoveSearchScenario[], color: 'w' | '
     let rankedCount = 0
     let san = ''
 
-    for (const scenario of scenarios) {
+    for (const scenario of usableScenarios) {
       const legal = scenario.legalUci.includes(uci)
       if (legal) legalCount += 1
       const line = scenario.lines.find((candidate) => candidate.pv[0]?.slice(0, 5) === uci)
       if (line) rankedCount += 1
-      const floor = scenario.lines.length
-        ? Math.min(...scenario.lines.map((line) => scoreForPremove(line, scenario.fen, color))) - 0.65
-        : -4
+      const scenarioScores = scenario.lines.map((candidate) => scoreForPremove(candidate, scenario.fen, color))
+      const floor = scenarioScores.length ? Math.min(...scenarioScores) - 0.65 : -4
       scores.push(!legal ? -20 : line ? scoreForPremove(line, scenario.fen, color) : floor)
 
       if (!san && legal) {
@@ -125,17 +131,17 @@ function rankPremoveScenarios(scenarios: PremoveSearchScenario[], color: 'w' | '
             to: uci.slice(2, 4) as Square,
             ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
           })
-          san = move.san
-        } catch { /* The move may be legal in another scenario. */ }
+          if (move.color === color) san = move.san
+        } catch { /* The move may be legal in another opponent-reply scenario. */ }
       }
     }
 
     if (!san) continue
     const average = scores.reduce((sum, score) => sum + score, 0) / scores.length
     const worst = Math.min(...scores)
-    const legalCoverage = legalCount / scenarios.length
+    const legalCoverage = legalCount / usableScenarios.length
     const robustScore = average * 0.62 + worst * 0.38 + (legalCoverage - 0.75) * 1.5
-    ranked.push({ uci, san, score: robustScore, legalCount, rankedCount, total: scenarios.length })
+    ranked.push({ uci, san, score: robustScore, legalCount, rankedCount, total: usableScenarios.length })
   }
 
   return ranked
@@ -178,7 +184,7 @@ function scoreLabel(line: EngineLine | undefined, turn: 'w' | 'b') {
   return (score > 0 ? '+' : '') + score.toFixed(2)
 }
 
-function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGrey') {
+function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGrey' | 'orange') {
   const uci = line.pv[0]
   if (!uci || uci.length < 4) return null
   return { orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush }
@@ -584,15 +590,22 @@ export default function App() {
 
   useEffect(() => {
     if (page !== 'analysis' || mode === 'edit') return
-    const shapes = premoveQueue.length ? [] : engineLines
+    const shapes = !premoveEnabled && premoveQueue.length === 0 ? engineLines
       .filter((line) => line.multipv < 3)
       .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
       .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-    const premoveShapes = premoveQueue.map((move) => ({ orig: move.from, dest: move.to, brush: 'orange' }))
-    const adviceShapes = premoveEnabled && game.turn() !== premoveColor
-      ? premoveAdvice.slice(0, 2).map((move, index) => ({ orig: move.uci.slice(0, 2), dest: move.uci.slice(2, 4), brush: index === 0 ? 'blue' : 'red' }))
       : []
-    mainShapesRef.current = [...shapes, ...adviceShapes, ...premoveShapes]
+    const bestPremoveLine = premoveEnabled
+      ? game.turn() === premoveColor
+        ? engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
+        : premoveAdvice[0]
+          ? { pv: [premoveAdvice[0].uci] } as EngineLine
+          : undefined
+      : undefined
+    const adviceShapes = bestPremoveLine
+      ? [engineArrow(bestPremoveLine, 'orange')].filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+      : []
+    mainShapesRef.current = [...shapes, ...adviceShapes]
     groundRef.current?.setAutoShapes([
       ...mainShapesRef.current,
       ...(botArrowRef.current ? [botArrowRef.current] : []),
@@ -687,19 +700,31 @@ export default function App() {
     // Search the real opponent-to-move position. Keep the resulting FENs
     // so the actual reply can supply a pre-move evaluation before a queued move.
     const opponentPosition = new Chess(current.fen())
-    const scenarios: PremoveSearchScenario[] = opponentPosition.moves({ verbose: true })
+    const possibleReplies = opponentPosition.moves({ verbose: true })
       .map((move) => {
         const afterReply = new Chess(opponentPosition.fen())
         afterReply.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' })
         const priority = (move.promotion ? 4 : 0) + (move.captured ? 2 : 0) + (afterReply.isCheck() ? 3 : 0)
         return { afterReply, priority }
       })
+      .filter(({ afterReply }) => !afterReply.isGameOver() && afterReply.turn() === color)
       .sort((a, b) => b.priority - a.priority)
-      .map(({ afterReply }) => ({
-        fen: afterReply.fen(),
-        legalUci: afterReply.moves({ verbose: true }).map(moveToUci),
-        lines: [],
-      }))
+    const tacticalReplies = possibleReplies.filter((reply) => reply.priority > 0).slice(0, 8)
+    const quietReplies = possibleReplies.filter((reply) => reply.priority === 0).slice(0, 4)
+    const selectedReplies = [...tacticalReplies, ...quietReplies]
+    const selectedReplySet = new Set(selectedReplies)
+    for (const reply of possibleReplies) {
+      if (selectedReplies.length >= 12) break
+      if (!selectedReplySet.has(reply)) {
+        selectedReplies.push(reply)
+        selectedReplySet.add(reply)
+      }
+    }
+    const scenarios: PremoveSearchScenario[] = selectedReplies.slice(0, 12).map(({ afterReply }) => ({
+      fen: afterReply.fen(),
+      legalUci: afterReply.moves({ verbose: true }).map(moveToUci),
+      lines: [],
+    }))
 
     setPremoveAdvice([])
     if (!scenarios.length) {
@@ -712,6 +737,7 @@ export default function App() {
     const session: PremoveSearchSession = {
       active: true,
       color,
+      rootFen: current.fen(),
       scenarios,
       index: 0,
       lastLines: [],
@@ -1159,13 +1185,19 @@ export default function App() {
         premoveScenarioCacheRef.current.set(scenario.fen, scenario.lines)
         premoveSession.index += 1
         setPremoveSearchProgress({ done: premoveSession.index, total: premoveSession.scenarios.length })
+        const partialAdvice = rankPremoveScenarios(
+          premoveSession.scenarios.slice(0, premoveSession.index),
+          premoveSession.color,
+          premoveSession.rootFen,
+        )
+        setPremoveAdvice(partialAdvice)
         if (premoveSession.index < premoveSession.scenarios.length) {
           premoveSession.lastLines = []
           setEngineStatus(`Testing replies ${premoveSession.index}/${premoveSession.scenarios.length}`)
           engine.analyze(premoveSession.scenarios[premoveSession.index].fen, premoveSession.depth, 3)
         } else {
           premoveSession.active = false
-          const advice = rankPremoveScenarios(premoveSession.scenarios, premoveSession.color)
+          const advice = rankPremoveScenarios(premoveSession.scenarios, premoveSession.color, premoveSession.rootFen)
           const completedScenarioCache = new Map<string, EngineLine[]>()
           for (const scenario of premoveSession.scenarios) {
             completedScenarioCache.set(scenario.fen, scenario.lines)
@@ -1953,6 +1985,15 @@ export default function App() {
                 return <span key={'threat-' + square} style={{ gridColumn: column, gridRow: row }} />
               })}
             </div>
+            {premoveQueue.length > 0 && <div className="square-overlay premove-origin-overlay" aria-hidden="true">
+              {Array.from(new Set(premoveQueue.map((move) => move.from))).map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'premove-origin-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>}
             {previousMoveSquares.length > 0 && <div className="square-overlay previous-overlay" aria-hidden="true">
               {previousMoveSquares.map((square) => {
                 const file = square.charCodeAt(0) - 96
@@ -2222,11 +2263,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing || botThinking} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}><GradeBadge grade={gradeForPly(pair.whitePly)!.grade} className="grade-badge" /></small>}
+                      {gradeForPly(pair.whitePly) && <GradeBadge grade={gradeForPly(pair.whitePly)!.grade} className="grade-badge move-grade-icon" />}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || botThinking || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}><GradeBadge grade={gradeForPly(pair.blackPly)!.grade} className="grade-badge" /></small>}
+                      {gradeForPly(pair.blackPly) && <GradeBadge grade={gradeForPly(pair.blackPly)!.grade} className="grade-badge move-grade-icon" />}
                     </button>
                   </div>
                 ))}
@@ -2268,7 +2309,7 @@ export default function App() {
                           : 'No robust candidate found for this position.'}
                       </p>
                     )}
-                    <p className="premove-method-note">Candidates are ranked across legal opponent replies. Scores are estimates, not move grades.</p>
+                    <p className="premove-method-note">Candidates are checked against a balanced sample of legal opponent replies. The orange arrow marks the best move for your selected side.</p>
                   </>
                 ) : (
                   <>

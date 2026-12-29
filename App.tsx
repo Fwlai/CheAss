@@ -23,8 +23,8 @@ type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (E
 type PendingLiveReview = { ply: number; move: Move; afterFen: string; beforeLine: EngineLine }
 type QueuedPremove = { from: string; to: string; promotion?: PieceSymbol }
 type PremoveAdvice = { uci: string; san: string; score: number; legalCount: number; rankedCount: number; total: number }
-type PremoveSearchScenario = { fen: string; legalUci: string[]; lines: EngineLine[]; verifiedLines?: EngineLine[] }
-type PremoveSearchSession = { active: boolean; stage: 'discover' | 'verify'; color: 'w' | 'b'; rootFen: string; scenarios: PremoveSearchScenario[]; index: number; lastLines: EngineLine[]; depth: number; multiPv: number; queueableUci: string[]; candidates: string[] }
+type PremoveSearchScenario = { fen: string; legalUci: string[]; lines: EngineLine[] }
+type PremoveSearchSession = { active: boolean; color: 'w' | 'b'; rootFen: string; scenarios: PremoveSearchScenario[]; index: number; lastLines: EngineLine[]; depth: number; multiPv: number; queueableUci: string[] }
 type SavedGame = { id: string; title: string; pgn: string; created_at: string; moveCount: number }
 type BoardTheme = 'green' | 'wood' | 'blue'
 
@@ -123,8 +123,7 @@ function rankPremoveScenarios(
       const legal = scenario.legalUci.includes(uci)
       if (legal) legalCount += 1
 
-      const evaluationLines = scenario.verifiedLines ?? scenario.lines
-      const candidateLine = evaluationLines.find((line) => line.pv[0]?.slice(0, 5) === uci)
+      const candidateLine = scenario.lines.find((line) => line.pv[0]?.slice(0, 5) === uci)
 
       if (legal && candidateLine) {
         rankedCount += 1
@@ -416,6 +415,7 @@ export default function App() {
   const premoveColorRef = useRef<'w' | 'b'>(premoveColor)
   const premoveAnalysisRef = useRef<PremoveSearchSession | null>(null)
   const premoveScenarioCacheRef = useRef<Map<string, EngineLine[]>>(new Map())
+  const premoveAdviceFenRef = useRef('')
   const premoveExecutionTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null)
   const makeMoveRef = useRef<(from: string, to: string, promotion?: PieceSymbol, preserveBestArrow?: boolean, fromPremove?: boolean, beforeLineOverride?: EngineLine) => void>(() => undefined)
   const mainShapesRef = useRef<unknown[]>([])
@@ -651,6 +651,7 @@ export default function App() {
     if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
     premoveAnalysisRef.current = null
     premoveScenarioCacheRef.current.clear()
+    premoveAdviceFenRef.current = ''
     updatePremoveQueue([])
     setPremoveAdvice([])
     setPremoveSearchProgress(null)
@@ -708,6 +709,7 @@ export default function App() {
   const startPremoveAnalysis = () => {
     const engine = engineRef.current
     if (!engine || (!premoveEnabledRef.current && !premoveQueueRef.current.length) || modeRef.current !== 'board' || page !== 'analysis') return
+    premoveAdviceFenRef.current = ''
     const color = premoveColorRef.current
     const current = gameRef.current
     if (current.turn() === color || current.isGameOver()) return
@@ -735,6 +737,7 @@ export default function App() {
     premoveScenarioCacheRef.current.clear()
     if (!scenarios.length) {
       premoveAnalysisRef.current = null
+      premoveAdviceFenRef.current = current.fen()
       setPremoveSearchProgress(null)
       setEngineStatus('No opponent replies')
       return
@@ -751,7 +754,6 @@ export default function App() {
 
     const session: PremoveSearchSession = {
       active: true,
-      stage: 'discover',
       color,
       rootFen: current.fen(),
       scenarios,
@@ -760,10 +762,9 @@ export default function App() {
       depth: searchDepth,
       multiPv: searchMultiPv,
       queueableUci,
-      candidates: [],
     }
     premoveAnalysisRef.current = session
-    setPremoveSearchProgress({ done: 0, total: scenarios.length * 2 })
+    setPremoveSearchProgress({ done: 0, total: scenarios.length })
     setEngineStatus(`Checking opponent replies 0/${scenarios.length}`)
     engine.setPremoveStrength(autoEloRef.current)
     engine.analyze(scenarios[0].fen, session.depth, session.multiPv)
@@ -777,35 +778,20 @@ export default function App() {
     for (const scenario of session.scenarios) completedScenarioCache.set(scenario.fen, scenario.lines)
     premoveScenarioCacheRef.current = completedScenarioCache
     premoveAnalysisRef.current = null
+    premoveAdviceFenRef.current = session.rootFen
     setPremoveAdvice(advice)
     setPremoveSearchProgress(null)
     setEngineStatus(advice.length ? 'Premove ready' : 'No robust candidate')
-  }
 
-  const advancePremoveVerification = (session: PremoveSearchSession) => {
-    const engine = engineRef.current
-    if (!engine || !session.active || premoveAnalysisRef.current !== session) return
-    const total = session.scenarios.length
-
-    while (session.index < total) {
-      const scenario = session.scenarios[session.index]
-      const searchMoves = session.candidates.filter((uci) => scenario.legalUci.includes(uci))
-      if (!searchMoves.length) {
-        scenario.verifiedLines = []
-        session.index += 1
-        continue
-      }
-
-      setPremoveSearchProgress({ done: total + session.index, total: total * 2 })
-      setEngineStatus(`Scoring candidate moves ${session.index + 1}/${total}`)
-      session.lastLines = []
-      engine.analyze(scenario.fen, session.depth, searchMoves.length, searchMoves)
-      return
+    // Prioritize the next premove suggestion; finish live move grading afterwards.
+    const pending = pendingLiveReviewRef.current
+    if (pending?.afterFen === session.rootFen) {
+      const engine = engineRef.current
+      engine?.setFullStrength()
+      setEngineStatus('Scoring premove move')
+      engine?.analyze(session.rootFen, depthRef.current, multiPvRef.current)
     }
-
-    finishPremoveAnalysis(session)
   }
-
 
   const saveEditorPlacement = useCallback(() => {
     const api = groundRef.current
@@ -1225,68 +1211,30 @@ export default function App() {
     }
     const offLines = engine.onLines((lines, searchedFen) => {
       const premoveSession = premoveAnalysisRef.current
-      if (premoveSession?.active && searchedFen === premoveSession.scenarios[premoveSession.index]?.fen) {
-        premoveSession.lastLines = lines
-        return
-      }
-      if (reviewSessionRef.current?.active || searchedFen !== gameRef.current.fen()) return
-      engineLinesRef.current = lines
-      engineLinesFenRef.current = searchedFen
-      setEngineLines(lines)
-      commitLiveGrade(searchedFen, lines)
-    })
-    const offBest = engine.onBestMove((_move, lines, searchedFen) => {
-      const premoveSession = premoveAnalysisRef.current
-      if (premoveSession?.active && searchedFen === premoveSession.scenarios[premoveSession.index]?.fen) {
+      if (premoveSession?.active) {
         const scenario = premoveSession.scenarios[premoveSession.index]
-        const completedLines = lines.length ? lines : premoveSession.lastLines
+        if (!scenario || searchedFen !== scenario.fen) return
 
-        if (premoveSession.stage === 'discover') {
-          scenario.lines = completedLines
-          premoveScenarioCacheRef.current.set(scenario.fen, scenario.lines)
-          premoveSession.index += 1
-          setPremoveSearchProgress({ done: premoveSession.index, total: premoveSession.scenarios.length * 2 })
+        scenario.lines = lines.length ? lines : premoveSession.lastLines
+        premoveScenarioCacheRef.current.set(scenario.fen, scenario.lines)
+        premoveSession.index += 1
+        const total = premoveSession.scenarios.length
+        setPremoveSearchProgress({ done: premoveSession.index, total })
 
-          const partialAdvice = rankPremoveScenarios(
-            premoveSession.scenarios.slice(0, premoveSession.index),
-            premoveSession.color,
-            premoveSession.rootFen,
-            premoveSession.queueableUci,
-          )
-          setPremoveAdvice(partialAdvice)
+        const partialAdvice = rankPremoveScenarios(
+          premoveSession.scenarios.slice(0, premoveSession.index),
+          premoveSession.color,
+          premoveSession.rootFen,
+          premoveSession.queueableUci,
+        )
+        setPremoveAdvice(partialAdvice)
 
-          if (premoveSession.index < premoveSession.scenarios.length) {
-            premoveSession.lastLines = []
-            setEngineStatus(`Checking opponent replies ${premoveSession.index}/${premoveSession.scenarios.length}`)
-            engine.analyze(premoveSession.scenarios[premoveSession.index].fen, premoveSession.depth, premoveSession.multiPv)
-          } else {
-            const preliminaryAdvice = rankPremoveScenarios(
-              premoveSession.scenarios,
-              premoveSession.color,
-              premoveSession.rootFen,
-              premoveSession.queueableUci,
-            )
-            premoveSession.candidates = preliminaryAdvice.slice(0, 6).map((advice) => advice.uci)
-            setPremoveAdvice(preliminaryAdvice)
-
-            if (!premoveSession.candidates.length) {
-              finishPremoveAnalysis(premoveSession)
-            } else {
-              premoveSession.stage = 'verify'
-              premoveSession.index = 0
-              premoveSession.lastLines = []
-              setPremoveSearchProgress({ done: premoveSession.scenarios.length, total: premoveSession.scenarios.length * 2 })
-              advancePremoveVerification(premoveSession)
-            }
-          }
+        if (premoveSession.index < total) {
+          premoveSession.lastLines = []
+          setEngineStatus(`Checking opponent replies ${premoveSession.index}/${total}`)
+          engine.analyze(premoveSession.scenarios[premoveSession.index].fen, premoveSession.depth, premoveSession.multiPv)
         } else {
-          scenario.verifiedLines = completedLines
-          premoveSession.index += 1
-          setPremoveSearchProgress({
-            done: premoveSession.scenarios.length + premoveSession.index,
-            total: premoveSession.scenarios.length * 2,
-          })
-          advancePremoveVerification(premoveSession)
+          finishPremoveAnalysis(premoveSession)
         }
         return
       }
@@ -1300,7 +1248,7 @@ export default function App() {
       } else {
         commitLiveGrade(searchedFen, lines, true)
         setEngineStatus('Ready')
-        if ((premoveEnabledRef.current || premoveQueueRef.current.length > 0) && modeRef.current === 'board' && gameRef.current.turn() !== premoveColorRef.current) {
+        if ((premoveEnabledRef.current || premoveQueueRef.current.length > 0) && modeRef.current === 'board' && gameRef.current.turn() !== premoveColorRef.current && premoveAdviceFenRef.current !== gameRef.current.fen()) {
           window.setTimeout(() => startPremoveAnalysis(), 0)
         }
       }
@@ -1309,6 +1257,7 @@ export default function App() {
       if (premoveAnalysisRef.current?.active) {
         premoveAnalysisRef.current.active = false
         premoveAnalysisRef.current = null
+        premoveAdviceFenRef.current = ''
         setPremoveSearchProgress(null)
         setError('The engine stopped during premove analysis. Try again at a lower depth.')
       }
@@ -1461,8 +1410,8 @@ export default function App() {
       return
     }
 
-    const gradingQueuedMove = pendingLiveReviewRef.current?.afterFen === game.fen()
-    if (mode === 'board' && premovePlanningActive && game.turn() !== premoveColor && !gradingQueuedMove) {
+    if (mode === 'board' && premovePlanningActive && game.turn() !== premoveColor) {
+      premoveAdviceFenRef.current = ''
       engine.stop()
       botArrowRef.current = null
       engineLinesRef.current = []
@@ -1481,6 +1430,7 @@ export default function App() {
 
     if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
     premoveAnalysisRef.current = null
+    premoveAdviceFenRef.current = ''
     setPremoveAdvice([])
     setPremoveSearchProgress(null)
     engine.setFullStrength()

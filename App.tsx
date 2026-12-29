@@ -1314,7 +1314,7 @@ export default function App() {
       botEngineRef.current = null
       botThinkingRef.current = false
     }
-  }, [page, autoPlay, mode])
+  }, [page, autoPlay, autoPlayColor, mode])
 
   useEffect(() => {
     if (page === 'analysis' && autoPlay && !botThinking) botEngineRef.current?.setStrength(autoElo)

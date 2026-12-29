@@ -1904,7 +1904,7 @@ export default function App() {
             <small>Approximate game-only rating estimate, not an official rating.</small>
           </div>
           <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Your queued premoves</span><span><i className="legend-dot grey" /> Best move not played</span></div>
-          <p>With Auto Play enabled, queue up to five moves for your side while the opponent is thinking. They execute in order on your turns, even after an unexpected reply, as long as each move remains legal.</p>
+          <p>Choose White or Black separately for Auto Play and Premove. Auto Play moves the selected side; Premove queues up to five moves for its selected side and executes each one only after the opponent replies, provided it remains legal.</p>
         </div>}
       </header>
 

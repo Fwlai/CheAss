@@ -598,7 +598,7 @@ export default function App() {
       ...(botArrowRef.current ? [botArrowRef.current] : []),
       ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
     ] as never)
-  }, [engineLines, gameFen, autoPlay, premoveEnabled, premoveColor, premoveQueue, premoveAdvice, page, mode])
+  }, [engineLines, gameFen, autoPlay, autoPlayColor, premoveEnabled, premoveColor, premoveQueue, premoveAdvice, page, mode])
   const primaryLine = engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
   const whiteScore = primaryLine
     ? primaryLine.mate !== null

@@ -1151,6 +1151,7 @@ export default function App() {
       if (premoveSession?.active && searchedFen === premoveSession.scenarios[premoveSession.index]?.fen) {
         const scenario = premoveSession.scenarios[premoveSession.index]
         scenario.lines = lines.length ? lines : premoveSession.lastLines
+        premoveScenarioCacheRef.current.set(scenario.fen, scenario.lines)
         premoveSession.index += 1
         setPremoveSearchProgress({ done: premoveSession.index, total: premoveSession.scenarios.length })
         if (premoveSession.index < premoveSession.scenarios.length) {

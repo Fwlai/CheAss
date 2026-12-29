@@ -1219,9 +1219,22 @@ export default function App() {
     }
     const opponent = new ChessEngine()
     botEngineRef.current = opponent
-    const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
+    const offReady = opponent.onReady(() => {
+      opponent.setStrength(autoEloRef.current)
+      const current = gameRef.current
+      if (current.isGameOver()) return
+      if (current.turn() === autoPlayColorRef.current) {
+        botSuggestionModeRef.current = false
+        botThinkingRef.current = true
+        setBotThinking(true)
+        opponent.analyze(current.fen(), 18, 1)
+      } else {
+        botSuggestionModeRef.current = true
+        opponent.analyze(current.fen(), 14, 1)
+      }
+    })
     const offBotLines = opponent.onLines((lines, searchedFen) => {
-      if (!botSuggestionModeRef.current || searchedFen !== gameRef.current.fen()) return
+      if (!botSuggestionModeRef.current || searchedFen !== gameRef.current.fen() || (premoveEnabledRef.current && gameRef.current.turn() !== premoveColorRef.current)) return
       const best = lines.find((line) => line.multipv === 1)
       botArrowRef.current = best ? engineArrow(best, 'green') : null
       groundRef.current?.setAutoShapes([
@@ -1322,6 +1335,7 @@ export default function App() {
 
     if (mode === 'board' && premoveEnabled && game.turn() !== premoveColor) {
       engine.stop()
+      botArrowRef.current = null
       engineLinesRef.current = []
       engineLinesFenRef.current = ''
       setEngineLines([])

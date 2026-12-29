@@ -1161,9 +1161,11 @@ export default function App() {
         } else {
           premoveSession.active = false
           const advice = rankPremoveScenarios(premoveSession.scenarios, premoveSession.color)
-          premoveScenarioCacheRef.current = new Map(
-            premoveSession.scenarios.map((scenario) => [scenario.fen, scenario.lines]),
-          )
+          const completedScenarioCache = new Map<string, EngineLine[]>()
+          for (const scenario of premoveSession.scenarios) {
+            completedScenarioCache.set(scenario.fen, scenario.lines)
+          }
+          premoveScenarioCacheRef.current = completedScenarioCache
           premoveAnalysisRef.current = null
           setPremoveAdvice(advice)
           setPremoveSearchProgress(null)

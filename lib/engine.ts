@@ -13,7 +13,7 @@ export type EngineLine = {
 type LineListener = (lines: EngineLine[], fen: string) => void
 type VoidListener = () => void
 type BestMoveListener = (move: string, lines: EngineLine[], fen: string) => void
-type SearchRequest = { fen: string; depth: number; multiPv: number }
+type SearchRequest = { fen: string; depth: number; multiPv: number; searchMoves?: string[] }
 
 export class ChessEngine {
   private worker: Worker | null = null
@@ -62,7 +62,7 @@ export class ChessEngine {
       this.worker?.postMessage('setoption name Hash value 32')
       this.worker?.postMessage('setoption name MultiPV value ' + this.multiPv)
       this.worker?.postMessage('setoption name UCI_ShowWDL value true')
-      if (this.strengthElo !== null) this.applyStrength()
+      this.applyStrength()
       this.worker?.postMessage('isready')
       return
     }
@@ -154,7 +154,12 @@ export class ChessEngine {
   }
 
   private applyStrength() {
-    if (!this.worker || this.strengthElo === null) return
+    if (!this.worker) return
+    if (this.strengthElo === null) {
+      this.worker.postMessage('setoption name UCI_LimitStrength value false')
+      this.worker.postMessage('setoption name Skill Level value 20')
+      return
+    }
     const elo = this.strengthElo
     if (elo >= 1320) {
       this.worker.postMessage('setoption name UCI_LimitStrength value true')
@@ -176,13 +181,14 @@ export class ChessEngine {
     this.lines.clear()
     this.lineListeners.forEach((listener) => listener([], this.activeFen))
     this.worker.postMessage('position fen ' + request.fen)
-    this.worker.postMessage('go depth ' + request.depth)
+    const searchMoves = request.searchMoves?.length ? ' searchmoves ' + request.searchMoves.join(' ') : ''
+    this.worker.postMessage('go depth ' + request.depth + searchMoves)
     this.searching = true
   }
 
-  analyze(fen: string, depth = 14, multiPv = 2) {
+  analyze(fen: string, depth = 14, multiPv = 2, searchMoves?: string[]) {
     if (!this.worker) return
-    const request = { fen, depth, multiPv }
+    const request: SearchRequest = { fen, depth, multiPv, ...(searchMoves?.length ? { searchMoves: [...searchMoves] } : {}) }
     if (!this.ready) {
       this.pendingSearch = request
       return
@@ -200,6 +206,13 @@ export class ChessEngine {
       return
     }
     this.beginSearch(request)
+  }
+
+  setFullStrength() {
+    this.strengthElo = null
+    if (!this.worker || !this.ready) return
+    if (this.searching) this.stop()
+    else this.applyStrength()
   }
 
   stop() {

@@ -393,8 +393,9 @@ export default function App() {
   const premoveQueueRef = useRef<QueuedPremove[]>([])
   const premoveColorRef = useRef<'w' | 'b'>(premoveColor)
   const premoveAnalysisRef = useRef<PremoveSearchSession | null>(null)
+  const premoveScenarioCacheRef = useRef<Map<string, EngineLine[]>>(new Map())
   const premoveExecutionTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null)
-  const makeMoveRef = useRef<(from: string, to: string, promotion?: PieceSymbol, preserveBestArrow?: boolean, fromPremove?: boolean) => void>(() => undefined)
+  const makeMoveRef = useRef<(from: string, to: string, promotion?: PieceSymbol, preserveBestArrow?: boolean, fromPremove?: boolean, beforeLineOverride?: EngineLine) => void>(() => undefined)
   const mainShapesRef = useRef<unknown[]>([])
   const botArrowRef = useRef<unknown | null>(null)
   const lastBotMoveRef = useRef<{ from: string; to: string } | null>(null)
@@ -619,6 +620,7 @@ export default function App() {
     }
     if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
     premoveAnalysisRef.current = null
+    premoveScenarioCacheRef.current.clear()
     updatePremoveQueue([])
     setPremoveAdvice([])
     setPremoveSearchProgress(null)
@@ -650,6 +652,9 @@ export default function App() {
       clearPremoveQueue()
       return false
     }
+    const cachedBeforeLine = premoveScenarioCacheRef.current.get(position.fen())
+      ?.find((line) => line.multipv === 1) ?? null
+    premoveScenarioCacheRef.current.clear()
     updatePremoveQueue(queue.slice(1))
     setPremoveAdvice([])
     if (premoveExecutionTimerRef.current !== null) window.clearTimeout(premoveExecutionTimerRef.current)
@@ -661,7 +666,7 @@ export default function App() {
           to: first.to as Square,
           promotion: first.promotion ?? 'q',
         })
-        makeMoveRef.current(first.from, first.to, first.promotion, true, true)
+        makeMoveRef.current(first.from, first.to, first.promotion, true, true, cachedBeforeLine ?? undefined)
       } catch {
         clearPremoveQueue()
         setError('A queued premove became illegal after the opponent replied. The remaining queue was cleared.')
@@ -677,19 +682,9 @@ export default function App() {
     const current = gameRef.current
     if (current.turn() === color || current.isGameOver()) return
 
-    let preview: Chess
-    try {
-      preview = premovePosition(current, premoveQueueRef.current, color)
-    } catch {
-      clearPremoveQueue()
-      setError('The queued line is no longer valid in this position.')
-      return
-    }
-
-    const fields = preview.fen().split(' ')
-    fields[1] = color === 'w' ? 'b' : 'w'
-    fields[3] = '-'
-    const opponentPosition = new Chess(fields.join(' '))
+    // Search the real opponent-to-move position. Keep the resulting FENs
+    // so the actual reply can supply a pre-move evaluation before a queued move.
+    const opponentPosition = new Chess(current.fen())
     const scenarios: PremoveSearchScenario[] = opponentPosition.moves({ verbose: true }).map((move) => {
       const afterReply = new Chess(opponentPosition.fen())
       afterReply.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' })
@@ -733,7 +728,7 @@ export default function App() {
     setEditorFen(next)
   }, [])
 
-  const makeMove = useCallback((from: string, to: string, promotion?: PieceSymbol, preserveBestArrow = false, fromPremove = false) => {
+  const makeMove = useCallback((from: string, to: string, promotion?: PieceSymbol, preserveBestArrow = false, fromPremove = false, beforeLineOverride?: EngineLine) => {
     cancelReview(false)
     setGameReview(null)
     const current = gameRef.current
@@ -756,9 +751,9 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
-      const beforeLine = engineLinesFenRef.current === current.fen()
+      const beforeLine = beforeLineOverride ?? (engineLinesFenRef.current === current.fen()
         ? engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
-        : undefined
+        : undefined)
       humanColorRef.current = move.color
       botSuggestionModeRef.current = false
       const nextHistory = movesRef.current.slice(0, cursorRef.current)
@@ -1164,6 +1159,9 @@ export default function App() {
         } else {
           premoveSession.active = false
           const advice = rankPremoveScenarios(premoveSession.scenarios, premoveSession.color)
+          premoveScenarioCacheRef.current = new Map(
+            premoveSession.scenarios.map((scenario) => [scenario.fen, scenario.lines]),
+          )
           premoveAnalysisRef.current = null
           setPremoveAdvice(advice)
           setPremoveSearchProgress(null)
@@ -1180,6 +1178,9 @@ export default function App() {
       } else {
         commitLiveGrade(searchedFen, lines, true)
         setEngineStatus('Ready')
+        if (premoveEnabledRef.current && modeRef.current === 'board' && gameRef.current.turn() !== premoveColorRef.current) {
+          window.setTimeout(() => startPremoveAnalysis(), 0)
+        }
       }
     })
     const offError = engine.onError(() => {
@@ -1334,7 +1335,8 @@ export default function App() {
       return
     }
 
-    if (mode === 'board' && premoveEnabled && game.turn() !== premoveColor) {
+    const gradingQueuedMove = pendingLiveReviewRef.current?.afterFen === game.fen()
+    if (mode === 'board' && premoveEnabled && game.turn() !== premoveColor && !gradingQueuedMove) {
       engine.stop()
       botArrowRef.current = null
       engineLinesRef.current = []
@@ -1364,7 +1366,7 @@ export default function App() {
       engine.analyze(game.fen(), depth, multiPv)
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [gameFen, depth, multiPv, premoveEnabled, premoveColor, premoveQueue, mode, game, page])
+  }, [gameFen, depth, multiPv, premoveEnabled, premoveColor, mode, game, page])
 
   const gotoPly = (ply: number) => {
     clearPremoveQueue()

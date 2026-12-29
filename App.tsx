@@ -89,7 +89,7 @@ function scoreForPremove(line: EngineLine, color: 'w' | 'b') {
   return Math.max(-20, Math.min(20, line.score * perspective))
 }
 
-function rankPremoveScenarios(scenarios: PremoveSearchScenario[]): PremoveAdvice[] {
+function rankPremoveScenarios(scenarios: PremoveSearchScenario[], color: 'w' | 'b'): PremoveAdvice[] {
   if (!scenarios.length) return []
   const candidates = new Set<string>()
   for (const scenario of scenarios) {
@@ -112,9 +112,9 @@ function rankPremoveScenarios(scenarios: PremoveSearchScenario[]): PremoveAdvice
       const line = scenario.lines.find((candidate) => candidate.pv[0]?.slice(0, 5) === uci)
       if (line) rankedCount += 1
       const floor = scenario.lines.length
-        ? Math.min(...scenario.lines.map((line) => scoreForPremove(line, 'w'))) - 0.65
+        ? Math.min(...scenario.lines.map((line) => scoreForPremove(line, color))) - 0.65
         : -4
-      scores.push(!legal ? -20 : line ? scoreForPremove(line, scenario.fen.split(' ')[1] === 'w' ? 'w' : 'b') : floor)
+      scores.push(!legal ? -20 : line ? scoreForPremove(line, color) : floor)
 
       if (!san && legal) {
         try {
@@ -1163,7 +1163,7 @@ export default function App() {
           engine.analyze(premoveSession.scenarios[premoveSession.index].fen, premoveSession.depth, 3)
         } else {
           premoveSession.active = false
-          const advice = rankPremoveScenarios(premoveSession.scenarios)
+          const advice = rankPremoveScenarios(premoveSession.scenarios, premoveSession.color)
           premoveAnalysisRef.current = null
           setPremoveAdvice(advice)
           setPremoveSearchProgress(null)

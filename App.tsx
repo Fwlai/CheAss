@@ -1213,6 +1213,19 @@ export default function App() {
       const premoveSession = premoveAnalysisRef.current
       if (premoveSession?.active) {
         const scenario = premoveSession.scenarios[premoveSession.index]
+        if (scenario && searchedFen === scenario.fen) premoveSession.lastLines = lines
+        return
+      }
+      if (reviewSessionRef.current?.active || searchedFen !== gameRef.current.fen()) return
+      engineLinesRef.current = lines
+      engineLinesFenRef.current = searchedFen
+      setEngineLines(lines)
+      commitLiveGrade(searchedFen, lines)
+    })
+    const offBest = engine.onBestMove((_move, lines, searchedFen) => {
+      const premoveSession = premoveAnalysisRef.current
+      if (premoveSession?.active) {
+        const scenario = premoveSession.scenarios[premoveSession.index]
         if (!scenario || searchedFen !== scenario.fen) return
 
         scenario.lines = lines.length ? lines : premoveSession.lastLines
@@ -1248,7 +1261,12 @@ export default function App() {
       } else {
         commitLiveGrade(searchedFen, lines, true)
         setEngineStatus('Ready')
-        if ((premoveEnabledRef.current || premoveQueueRef.current.length > 0) && modeRef.current === 'board' && gameRef.current.turn() !== premoveColorRef.current && premoveAdviceFenRef.current !== gameRef.current.fen()) {
+        if (
+          (premoveEnabledRef.current || premoveQueueRef.current.length > 0) &&
+          modeRef.current === 'board' &&
+          gameRef.current.turn() !== premoveColorRef.current &&
+          premoveAdviceFenRef.current !== gameRef.current.fen()
+        ) {
           window.setTimeout(() => startPremoveAnalysis(), 0)
         }
       }

@@ -574,6 +574,7 @@ export default function App() {
   multiPvRef.current = multiPv
 
   const gameFen = game.fen()
+  const premovePlanningActive = premoveEnabled || premoveQueue.length > 0
   const previousMoveSquares = cursor > 0 ? [moveHistory[cursor - 1].from, moveHistory[cursor - 1].to] : []
   const nextMoveSquares = cursor < moveHistory.length ? [moveHistory[cursor].from, moveHistory[cursor].to] : []
   useEffect(() => {
@@ -677,7 +678,7 @@ export default function App() {
 
   const startPremoveAnalysis = () => {
     const engine = engineRef.current
-    if (!engine || !premoveEnabledRef.current || modeRef.current !== 'board' || page !== 'analysis') return
+    if (!engine || (!premoveEnabledRef.current && !premoveQueueRef.current.length) || modeRef.current !== 'board' || page !== 'analysis') return
     const color = premoveColorRef.current
     const current = gameRef.current
     if (current.turn() === color || current.isGameOver()) return
@@ -1178,7 +1179,7 @@ export default function App() {
       } else {
         commitLiveGrade(searchedFen, lines, true)
         setEngineStatus('Ready')
-        if (premoveEnabledRef.current && modeRef.current === 'board' && gameRef.current.turn() !== premoveColorRef.current) {
+        if ((premoveEnabledRef.current || premoveQueueRef.current.length > 0) && modeRef.current === 'board' && gameRef.current.turn() !== premoveColorRef.current) {
           window.setTimeout(() => startPremoveAnalysis(), 0)
         }
       }
@@ -1336,7 +1337,7 @@ export default function App() {
     }
 
     const gradingQueuedMove = pendingLiveReviewRef.current?.afterFen === game.fen()
-    if (mode === 'board' && premoveEnabled && game.turn() !== premoveColor && !gradingQueuedMove) {
+    if (mode === 'board' && premovePlanningActive && game.turn() !== premoveColor && !gradingQueuedMove) {
       engine.stop()
       botArrowRef.current = null
       engineLinesRef.current = []
@@ -1366,7 +1367,7 @@ export default function App() {
       engine.analyze(game.fen(), depth, multiPv)
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [gameFen, depth, multiPv, premoveEnabled, premoveColor, mode, game, page])
+  }, [gameFen, depth, multiPv, premovePlanningActive, premoveColor, mode, game, page])
 
   const gotoPly = (ply: number) => {
     clearPremoveQueue()

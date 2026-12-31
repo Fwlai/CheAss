@@ -972,9 +972,8 @@ export default function App() {
   const status = statusFor(game)
   const navItems: { id: AppPage; label: string; icon: string }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'puzzles', label: 'Puzzles', icon: 'puzzles' },
-    { id: 'learn', label: 'Learn', icon: 'learn' },
-    { id: 'watch', label: 'Watch', icon: 'watch' },
+    { id: 'games', label: 'Games', icon: 'games' },
+    { id: 'bots', label: 'Bots', icon: 'bots' },
     { id: 'more', label: 'More', icon: 'more' },
   ]
 
@@ -1037,32 +1036,35 @@ export default function App() {
     return (
       <main className="app-shell app-pages">
         <header className="topbar app-topbar">
+          <button className="home-menu-button" onClick={() => setPage('more')} aria-label="Open menu"><span /><span /><span /></button>
           <button className="brand" onClick={() => setPage('home')}>cheass<span>.</span></button>
-
+          <button className="home-header-action" onClick={() => openAnalysis()} aria-label="Open analysis"><NavIcon name="analysis" /></button>
         </header>
         <div className="app-layout">
           <section key={page} className="page-content page-enter">
             {page === 'home' && (
               <section className="home-screen">
+                <div className="home-intro">
+                  <span className="home-eyebrow">YOUR CHESS SPACE</span>
+                  <h1>Ready for a game?</h1>
+                  <p>Play through a position, explore ideas, or review your moves.</p>
+                </div>
+                <button className="home-analysis-card" onClick={() => openAnalysis()}>
+                  <span className="home-analysis-mark"><NavIcon name="analysis" /></span>
+                  <span className="home-analysis-copy"><small>CHESS WORKSPACE</small><strong>Open analysis</strong><span>Explore moves with Stockfish</span></span>
+                  <span className="home-card-arrow">↗</span>
+                </button>
+                <div className="home-section-heading"><strong>Your workspace</strong><span>TOOLS</span></div>
                 <div className="home-grid">
+                  <button className="home-tile" onClick={() => setPage('games')}>
+                    <span className="tile-art games-art"><NavIcon name="games" /></span>
+                    <span className="tile-copy"><strong>Games</strong><small>Saved games and PGN</small></span>
+                  </button>
                   <button className="home-tile" onClick={() => setPage('puzzles')}>
                     <span className="tile-art"><NavIcon name="puzzles" /></span>
-                    <span className="tile-copy"><strong>Puzzles</strong><small>Play to solve</small></span>
-                  </button>
-                  <button className="home-tile" onClick={() => setPage('bots')}>
-                    <span className="tile-art bot-art"><NavIcon name="bots" /></span>
-                    <span className="tile-copy"><strong>Play Bots</strong><small>Choose an opponent</small></span>
-                  </button>
-                  <button className="home-tile" onClick={() => setPage('puzzles')}>
-                    <span className="tile-art daily-art"><NavIcon name="puzzles" /></span>
-                    <span className="tile-copy"><strong>Daily Puzzle</strong><small>One position at a time</small></span>
-                  </button>
-                  <button className="home-tile" onClick={() => openAnalysis()}>
-                    <span className="tile-art vision-art"><NavIcon name="analysis" /></span>
-                    <span className="tile-copy"><strong>Vision</strong><small>Open the analysis board</small></span>
+                    <span className="tile-copy"><strong>Puzzles</strong><small>Tactical training</small></span>
                   </button>
                 </div>
-                <button className="home-play-cta" onClick={() => setPage('bots')}>Play</button>
               </section>
             )}
             {page === 'puzzles' && (
@@ -1103,12 +1105,14 @@ export default function App() {
               </>
             )}
             {page === 'bots' && (
-              <BotsDirectory
-                bots={bots}
-                onAdd={addBotProfile}
-                onRemove={removeBotProfile}
-                onPlay={startBotGame}
-              />
+              <section className="bots-empty-page">
+                <div className="page-heading"><h1>Bots</h1></div>
+                <div className="empty-page">
+                  <span className="empty-page-icon"><NavIcon name="bots" /></span>
+                  <h2>No bots available</h2>
+                  <p>This section is being kept for future opponents.</p>
+                </div>
+              </section>
             )}
             {page === 'more' && (
               <>

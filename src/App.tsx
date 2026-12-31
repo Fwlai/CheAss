@@ -9,7 +9,7 @@ import { cachedExplorer, explorerKey, fetchExplorer, formatGameCount, outcomePer
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
-type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more' | 'puzzles' | 'learn' | 'watch' | 'bot-game'
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'profile' | 'play' | 'more' | 'puzzles' | 'learn' | 'watch' | 'bot-game'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -185,6 +185,9 @@ function NavIcon({ name }: { name: string }) {
 
 15h18M9 3v18M15 3v18" /></svg>
   if (name === 'games') return <svg {...common}><path d="M4 5h16M4 12h16M4 19h16M7 3 4 5l3 2M17 10l3 2-3 2" /></svg>
+  if (name === 'play') return <svg {...common}><path d="M8 5v14l11-7z" /></svg>
+  if (name === 'settings') return <svg {...common}><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"/><path d="m19.4 13.5 1.1.9-1.6 2.8-1.4-.5a7.8 7.8 0 0 1-1.7 1l-.2 1.5h-3.2l-.3-1.5a7.8 7.8 0 0 1-1.7-1l-1.4.5-1.6-2.8 1.1-.9a7 7 0 0 1 0-2l-1.1-.9L9 7.8l1.4.5a7.8 7.8 0 0 1 1.7-1l.3-1.5h3.2l.2 1.5a7.8 7.8 0 0 1 1.7 1l1.4-.5 1.6 2.8-1.1.9a7 7 0 0 1 0 2Z"/></svg>
+  if (name === 'profile') return <svg {...common}><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
   if (name === 'bots') return <svg {...common}><rect x="4" y="7" width="16" height="14" rx="3" /><path d="M12 3v4M9 13h.01M15 13h.01M9 17h6M2 12h2M20 12h2" /></svg>
   return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
 }
@@ -972,9 +975,10 @@ export default function App() {
   const status = statusFor(game)
   const navItems: { id: AppPage; label: string; icon: string }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'games', label: 'Games', icon: 'games' },
+    { id: 'settings', label: 'Settings', icon: 'settings' },
+    { id: 'play', label: 'Play', icon: 'play' },
+    { id: 'profile', label: 'Profile', icon: 'profile' },
     { id: 'bots', label: 'Bots', icon: 'bots' },
-    { id: 'more', label: 'More', icon: 'more' },
   ]
 
   const addBotProfile = (name: string, rating: number, description: string) => {
@@ -1060,9 +1064,9 @@ export default function App() {
                     <span className="tile-art games-art"><NavIcon name="games" /></span>
                     <span className="tile-copy"><strong>Games</strong><small>Saved games and PGN</small></span>
                   </button>
-                  <button className="home-tile" onClick={() => setPage('puzzles')}>
-                    <span className="tile-art"><NavIcon name="puzzles" /></span>
-                    <span className="tile-copy"><strong>Puzzles</strong><small>Tactical training</small></span>
+                  <button className="home-tile" onClick={() => setPage('settings')}>
+                    <span className="tile-art"><NavIcon name="settings" /></span>
+                    <span className="tile-copy"><strong>Settings</strong><small>App preferences</small></span>
                   </button>
                 </div>
               </section>
@@ -1104,6 +1108,31 @@ export default function App() {
                 <div className="empty-page"><span className="empty-page-icon">▤</span><h2>Saved games</h2><button className="welcome-secondary" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>Import PGN</button></div>
               </>
             )}
+            {page === 'play' && (
+              <section className="play-page">
+                <div className="page-heading"><h1>Play</h1></div>
+                <button className="home-analysis-card" onClick={() => openAnalysis()}>
+                  <span className="home-analysis-mark"><NavIcon name="play" /></span>
+                  <span className="home-analysis-copy"><small>CHESS BOARD</small><strong>Start a game</strong><span>Open the board and play a position</span></span>
+                  <span className="home-card-arrow">↗</span>
+                </button>
+                <button className="home-tile play-import-tile" onClick={() => { setMode('pgn'); setPage('analysis'); setPanelOpen(true) }}>
+                  <span className="tile-art games-art"><NavIcon name="games" /></span>
+                  <span className="tile-copy"><strong>Review a game</strong><small>Import a PGN and explore it</small></span>
+                </button>
+              </section>
+            )}
+            {page === 'profile' && (
+              <section className="profile-page">
+                <div className="page-heading"><h1>Profile</h1></div>
+                <div className="empty-page">
+                  <span className="empty-page-icon"><NavIcon name="profile" /></span>
+                  <h2>Guest profile</h2>
+                  <p>Sign in to connect an account. Your current local chess workspace remains available as a guest.</p>
+                  <button className="welcome-secondary" onClick={() => setPage('signin')}>Sign in</button>
+                </div>
+              </section>
+            )}
             {page === 'bots' && (
               <section className="bots-empty-page">
                 <div className="page-heading"><h1>Bots</h1></div>
@@ -1142,7 +1171,7 @@ export default function App() {
         </div>
         <nav className="bottom-nav" aria-label="Main navigation">
           {navItems.map((item) => (
-            <button key={item.id} className={(page === item.id || (page === 'settings' && item.id === 'more')) ? 'selected' : ''} onClick={() => item.id === 'analysis' ? openAnalysis() : setPage(item.id)} aria-current={page === item.id || (page === 'settings' && item.id === 'more') ? 'page' : undefined}>
+            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
               <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
               <span className="bottom-nav-label">{item.label}</span>
             </button>

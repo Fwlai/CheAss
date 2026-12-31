@@ -914,33 +914,40 @@ select, input, textarea {
 .bottom-nav {
   z-index: 40;
   flex: none;
-  width: 100%;
-  min-height: calc(68px + env(safe-area-inset-bottom, 0px));
+  align-self: center;
+  width: min(620px, calc(100% - 28px));
+  min-height: 72px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: stretch;
-  gap: 4px;
-  padding: 7px clamp(8px, 2vw, 20px) max(7px, env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid #2a3329;
-  background: #171d17;
+  gap: 5px;
+  margin: 0 auto max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 7px;
+  border: 1px solid rgba(164, 190, 145, .18);
+  border-radius: 999px;
+  background: rgba(25, 33, 25, .88);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .28), inset 0 1px rgba(255, 255, 255, .035);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
 .bottom-nav button {
   min-width: 0;
-  min-height: 51px;
+  min-height: 54px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 999px;
   background: transparent;
   color: #899486;
   transition: background .16s ease, color .16s ease;
 }
 .bottom-nav button.selected {
   color: #e5eddd;
-  background: #2b3829;
+  background: rgba(74, 94, 66, .72);
+  box-shadow: inset 0 0 0 1px rgba(190, 213, 171, .12);
 }
 .bottom-nav button:active { background: #303d2d; }
 .bottom-nav-icon {
@@ -1073,7 +1080,7 @@ select, input, textarea {
   .portrait-note { display: none; }
 }
 @media (max-width: 390px) and (orientation: portrait) {
-  .bottom-nav { gap: 2px; padding-inline: 5px; }
+  .bottom-nav { width: calc(100% - 20px); min-height: 68px; gap: 2px; padding: 6px; margin-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
   .bottom-nav-label { font-size: 9px; }
   .home-tile,
   .home-tile.tile-featured { min-height: 132px; }

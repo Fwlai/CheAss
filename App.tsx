@@ -11,7 +11,7 @@ import { supabase } from './src/lib/supabase'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
-type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more' | 'bot-game'
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'profile' | 'play' | 'more' | 'bot-game'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -22,6 +22,9 @@ type ReviewPosition = { fen: string; turn: 'w' | 'b'; terminalWdl: [number, numb
 type ReviewSession = { active: boolean; positions: ReviewPosition[]; results: (EngineLine | null)[]; moves: Move[]; bookFlags: boolean[]; index: number; depth: number }
 type PendingLiveReview = { ply: number; move: Move; afterFen: string; beforeLine: EngineLine }
 type QueuedPremove = { from: string; to: string; promotion?: PieceSymbol }
+type PremoveAdvice = { uci: string; san: string; score: number; legalCount: number; rankedCount: number; total: number }
+type PremoveSearchScenario = { fen: string; legalUci: string[]; lines: EngineLine[] }
+type PremoveSearchSession = { active: boolean; color: 'w' | 'b'; rootFen: string; scenarios: PremoveSearchScenario[]; index: number; lastLines: EngineLine[]; depth: number; multiPv: number; queueableUci: string[] }
 type SavedGame = { id: string; title: string; pgn: string; created_at: string; moveCount: number }
 type BoardTheme = 'green' | 'wood' | 'blue'
 
@@ -76,6 +79,90 @@ function premovePosition(game: Chess, queue: QueuedPremove[], color: 'w' | 'b') 
   return position
 }
 
+function moveToUci(move: Move) {
+  return move.from + move.to + (move.promotion ?? '')
+}
+
+function scoreForPremove(line: EngineLine, fen: string, color: 'w' | 'b') {
+  const sideToMove = fen.split(' ')[1] === 'b' ? 'b' : 'w'
+  const perspective = sideToMove === color ? 1 : -1
+  if (line.mate !== null) return line.mate * perspective > 0 ? 20 : -20
+  return Math.max(-20, Math.min(20, line.score * perspective))
+}
+
+function rankPremoveScenarios(
+  scenarios: PremoveSearchScenario[],
+  color: 'w' | 'b',
+  rootFen: string,
+  queueableUci: string[],
+): PremoveAdvice[] {
+  const root = new Chess(rootFen)
+  const usableScenarios = scenarios.filter((scenario) => {
+    try { return new Chess(scenario.fen).turn() === color } catch { return false }
+  })
+  if (!usableScenarios.length || root.turn() === color) return []
+
+  // Only recommend moves that the board can actually accept as a premove now.
+  const queueable = new Set(queueableUci)
+  const candidates = new Set<string>()
+  for (const scenario of usableScenarios) {
+    for (const line of scenario.lines) {
+      const uci = line.pv[0]?.slice(0, 5)
+      if (uci && queueable.has(uci)) candidates.add(uci)
+    }
+  }
+
+  const ranked: PremoveAdvice[] = []
+  for (const uci of candidates) {
+    const scores: number[] = []
+    let legalCount = 0
+    let rankedCount = 0
+    let san = ''
+
+    for (const scenario of usableScenarios) {
+      const legal = scenario.legalUci.includes(uci)
+      if (legal) legalCount += 1
+
+      const candidateLine = scenario.lines.find((line) => line.pv[0]?.slice(0, 5) === uci)
+
+      if (legal && candidateLine) {
+        rankedCount += 1
+        scores.push(scoreForPremove(candidateLine, scenario.fen, color))
+      } else if (legal) {
+        const discoveredScores = scenario.lines.map((line) => scoreForPremove(line, scenario.fen, color))
+        scores.push(discoveredScores.length ? Math.min(...discoveredScores) - 0.8 : -4)
+      } else {
+        // If a move becomes illegal after the reply, it is cancelled and the player keeps their turn.
+        const fallback = scenario.lines.find((line) => line.multipv === 1) ?? scenario.lines[0]
+        scores.push(fallback ? scoreForPremove(fallback, scenario.fen, color) : -4)
+      }
+
+      if (!san && legal) {
+        try {
+          const position = new Chess(scenario.fen)
+          const move = position.move({
+            from: uci.slice(0, 2) as Square,
+            to: uci.slice(2, 4) as Square,
+            ...(uci.length > 4 ? { promotion: uci[4] as PieceSymbol } : {}),
+          })
+          if (move.color === color) san = move.san
+        } catch { /* Another opponent reply may make this premove legal. */ }
+      }
+    }
+
+    if (!san || !scores.length) continue
+    const average = scores.reduce((sum, score) => sum + score, 0) / scores.length
+    const worst = Math.min(...scores)
+    const legalCoverage = legalCount / usableScenarios.length
+    const robustScore = average * 0.58 + worst * 0.42 + (legalCoverage - 0.7) * 0.35
+    ranked.push({ uci, san, score: robustScore, legalCount, rankedCount, total: usableScenarios.length })
+  }
+
+  return ranked
+    .sort((a, b) => b.score - a.score || b.legalCount - a.legalCount || b.rankedCount - a.rankedCount)
+    .slice(0, 3)
+}
+
 function lineToSan(fen: string, pv: string[]) {
   const position = new Chess(fen)
   const san: string[] = []
@@ -111,7 +198,7 @@ function scoreLabel(line: EngineLine | undefined, turn: 'w' | 'b') {
   return (score > 0 ? '+' : '') + score.toFixed(2)
 }
 
-function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGrey') {
+function engineArrow(line: EngineLine, brush: 'blue' | 'red' | 'green' | 'paleGrey' | 'orange') {
   const uci = line.pv[0]
   if (!uci || uci.length < 4) return null
   return { orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush }
@@ -190,6 +277,40 @@ function statusFor(game: Chess) {
 }
 
 
+function PlayerModeControl({
+  kind,
+  label,
+  enabled,
+  expanded,
+  selectedColor,
+  count,
+  onToggle,
+  onSelect,
+}: {
+  kind: 'premove-action' | 'autoplay-player-control'
+  label: string
+  enabled: boolean
+  expanded: boolean
+  selectedColor: 'w' | 'b'
+  count?: number
+  onToggle: () => void
+  onSelect: (color: 'w' | 'b') => void
+}) {
+  return (
+    <div className={`player-mode-control ${kind} ${enabled ? 'active' : ''} ${expanded ? 'expanded' : ''} ${count ? 'has-queue' : ''}`}>
+      <button type="button" className="player-mode-trigger" aria-expanded={expanded} aria-pressed={enabled} onClick={onToggle}>
+        <span>{label}</span>
+        {(enabled || Boolean(count)) && <small className="player-mode-selected">{selectedColor === 'w' ? 'W' : 'B'}</small>}
+        {Boolean(count) && <small className="player-mode-count">{count}</small>}
+      </button>
+      <div className="player-mode-choices" aria-hidden={!expanded}>
+        <button type="button" className={`player-side-choice white ${selectedColor === 'w' ? 'selected' : ''}`} aria-label={`Choose White for ${label}`} disabled={!expanded} onClick={() => onSelect('w')}>♙</button>
+        <button type="button" className={`player-side-choice black ${selectedColor === 'b' ? 'selected' : ''}`} aria-label={`Choose Black for ${label}`} disabled={!expanded} onClick={() => onSelect('b')}>♟</button>
+      </div>
+    </div>
+  )
+}
+
 function NavIcon({ name }: { name: string }) {
   const common = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
   if (name === 'home') return <svg {...common}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>
@@ -242,8 +363,14 @@ export default function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const [autoPlay, setAutoPlay] = useState(false)
   const [autoElo, setAutoElo] = useState(1200)
+  const [autoPlayColor, setAutoPlayColor] = useState<'w' | 'b'>('b')
+  const [autoPlayPickerOpen, setAutoPlayPickerOpen] = useState(false)
   const [premoveEnabled, setPremoveEnabled] = useState(false)
+  const [premoveColor, setPremoveColor] = useState<'w' | 'b'>('w')
+  const [premovePickerOpen, setPremovePickerOpen] = useState(false)
   const [premoveQueue, setPremoveQueue] = useState<QueuedPremove[]>([])
+  const [premoveAdvice, setPremoveAdvice] = useState<PremoveAdvice[]>([])
+  const [premoveSearchProgress, setPremoveSearchProgress] = useState<{ done: number; total: number } | null>(null)
   const [botThinking, setBotThinking] = useState(false)
   const [threatSquares, setThreatSquares] = useState<string[]>([])
   const [multiPv, setMultiPv] = useState(() => { try { const saved = Number(localStorage.getItem('cheass:engine-lines')); return Number.isInteger(saved) && saved >= 1 && saved <= 3 ? saved : 2 } catch { return 2 } })
@@ -279,13 +406,18 @@ export default function App() {
   const botEngineRef = useRef<ChessEngine | null>(null)
   const autoPlayRef = useRef(autoPlay)
   const autoEloRef = useRef(autoElo)
+  const autoPlayColorRef = useRef<'w' | 'b'>(autoPlayColor)
   const botThinkingRef = useRef(false)
   const humanColorRef = useRef<'w' | 'b' | null>('w')
   const botSuggestionModeRef = useRef(false)
   const premoveEnabledRef = useRef(premoveEnabled)
   const premoveQueueRef = useRef<QueuedPremove[]>([])
-  const premoveColorRef = useRef<'w' | 'b'>('w')
-  const makeMoveRef = useRef<(from: string, to: string, promotion?: PieceSymbol, preserveBestArrow?: boolean, fromPremove?: boolean) => void>(() => undefined)
+  const premoveColorRef = useRef<'w' | 'b'>(premoveColor)
+  const premoveAnalysisRef = useRef<PremoveSearchSession | null>(null)
+  const premoveScenarioCacheRef = useRef<Map<string, EngineLine[]>>(new Map())
+  const premoveAdviceFenRef = useRef('')
+  const premoveExecutionTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null)
+  const makeMoveRef = useRef<(from: string, to: string, promotion?: PieceSymbol, preserveBestArrow?: boolean, fromPremove?: boolean, beforeLineOverride?: EngineLine) => void>(() => undefined)
   const mainShapesRef = useRef<unknown[]>([])
   const botArrowRef = useRef<unknown | null>(null)
   const lastBotMoveRef = useRef<{ from: string; to: string } | null>(null)
@@ -445,7 +577,9 @@ export default function App() {
   modeRef.current = mode
   autoPlayRef.current = autoPlay
   autoEloRef.current = autoElo
+  autoPlayColorRef.current = autoPlayColor
   premoveEnabledRef.current = premoveEnabled
+  premoveColorRef.current = premoveColor
   premoveQueueRef.current = premoveQueue
   botThinkingRef.current = botThinking
   flippedRef.current = flipped
@@ -462,6 +596,7 @@ export default function App() {
   multiPvRef.current = multiPv
 
   const gameFen = game.fen()
+  const premovePlanningActive = premoveEnabled || premoveQueue.length > 0
   const previousMoveSquares = cursor > 0 ? [moveHistory[cursor - 1].from, moveHistory[cursor - 1].to] : []
   const nextMoveSquares = cursor < moveHistory.length ? [moveHistory[cursor].from, moveHistory[cursor].to] : []
   useEffect(() => {
@@ -470,18 +605,28 @@ export default function App() {
 
   useEffect(() => {
     if (page !== 'analysis' || mode === 'edit') return
-    const shapes = premoveQueue.length ? [] : engineLines
+    const shapes = !premoveEnabled && premoveQueue.length === 0 ? engineLines
       .filter((line) => line.multipv < 3)
       .map((line) => engineArrow(line, line.multipv === 1 ? 'blue' : 'red'))
       .filter((shape): shape is NonNullable<typeof shape> => shape !== null)
-    const premoveShapes = premoveQueue.map((move) => ({ orig: move.from, dest: move.to, brush: 'orange' }))
-    mainShapesRef.current = [...shapes, ...premoveShapes]
+      : []
+    const bestPremoveLine = premoveEnabled
+      ? game.turn() === premoveColor
+        ? engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
+        : premoveAdvice[0]
+          ? { pv: [premoveAdvice[0].uci] } as EngineLine
+          : undefined
+      : undefined
+    const adviceShapes = bestPremoveLine
+      ? [engineArrow(bestPremoveLine, 'orange')].filter((shape): shape is NonNullable<typeof shape> => shape !== null)
+      : []
+    mainShapesRef.current = [...shapes, ...adviceShapes]
     groundRef.current?.setAutoShapes([
       ...mainShapesRef.current,
       ...(botArrowRef.current ? [botArrowRef.current] : []),
       ...(lastBotMoveRef.current ? [{ orig: lastBotMoveRef.current.from, dest: lastBotMoveRef.current.to, brush: 'paleGrey' }] : []),
     ] as never)
-  }, [engineLines, gameFen, autoPlay, premoveEnabled, premoveQueue, page, mode])
+  }, [engineLines, gameFen, autoPlay, autoPlayColor, premoveEnabled, premoveColor, premoveQueue, premoveAdvice, page, mode])
   const primaryLine = engineLines.find((line) => line.multipv === 1) ?? engineLines[0]
   const whiteScore = primaryLine
     ? primaryLine.mate !== null
@@ -498,7 +643,19 @@ export default function App() {
     premoveQueueRef.current = queue
     setPremoveQueue(queue)
   }
-  const clearPremoveQueue = () => updatePremoveQueue([])
+  const clearPremoveQueue = () => {
+    if (premoveExecutionTimerRef.current !== null) {
+      window.clearTimeout(premoveExecutionTimerRef.current)
+      premoveExecutionTimerRef.current = null
+    }
+    if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
+    premoveAnalysisRef.current = null
+    premoveScenarioCacheRef.current.clear()
+    premoveAdviceFenRef.current = ''
+    updatePremoveQueue([])
+    setPremoveAdvice([])
+    setPremoveSearchProgress(null)
+  }
   const queuePremove = (from: string, to: string) => {
     if (!premoveEnabledRef.current) return
     const preview = premovePosition(gameRef.current, premoveQueueRef.current, premoveColorRef.current)
@@ -518,7 +675,7 @@ export default function App() {
   }
   const consumePremove = (position: Chess, opponentMove: Move) => {
     const queue = premoveQueueRef.current
-    if (!premoveEnabledRef.current || !queue.length || opponentMove.color === premoveColorRef.current) return false
+    if (!queue.length || opponentMove.color === premoveColorRef.current) return false
     const first = queue[0]
     try {
       new Chess(position.fen()).move({ from: first.from as Square, to: first.to as Square, promotion: first.promotion ?? 'q' })
@@ -526,9 +683,114 @@ export default function App() {
       clearPremoveQueue()
       return false
     }
+    const cachedBeforeLine = premoveScenarioCacheRef.current.get(position.fen())
+      ?.find((line) => line.multipv === 1) ?? null
+    premoveScenarioCacheRef.current.clear()
     updatePremoveQueue(queue.slice(1))
-    window.setTimeout(() => makeMoveRef.current(first.from, first.to, first.promotion, true, true), 0)
+    setPremoveAdvice([])
+    if (premoveExecutionTimerRef.current !== null) window.clearTimeout(premoveExecutionTimerRef.current)
+    premoveExecutionTimerRef.current = window.setTimeout(() => {
+      premoveExecutionTimerRef.current = null
+      try {
+        new Chess(gameRef.current.fen()).move({
+          from: first.from as Square,
+          to: first.to as Square,
+          promotion: first.promotion ?? 'q',
+        })
+        makeMoveRef.current(first.from, first.to, first.promotion, true, true, cachedBeforeLine ?? undefined)
+      } catch {
+        clearPremoveQueue()
+        setError('A queued premove became illegal after the opponent replied. The remaining queue was cleared.')
+      }
+    }, 0)
     return true
+  }
+
+  const startPremoveAnalysis = () => {
+    const engine = engineRef.current
+    if (!engine || (!premoveEnabledRef.current && !premoveQueueRef.current.length) || modeRef.current !== 'board' || page !== 'analysis') return
+    premoveAdviceFenRef.current = ''
+    const color = premoveColorRef.current
+    const current = gameRef.current
+    if (current.turn() === color || current.isGameOver()) return
+
+    // A recommendation must be a move the user can queue on the current board.
+    // The reply scenarios below then test whether it still works after the opponent moves.
+    const queueableUci = premovePosition(current, [], color).moves({ verbose: true }).map(moveToUci)
+    const opponentPosition = new Chess(current.fen())
+    const scenarios: PremoveSearchScenario[] = opponentPosition.moves({ verbose: true })
+      .map((move) => {
+        const afterReply = new Chess(opponentPosition.fen())
+        afterReply.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' })
+        const priority = (move.promotion ? 6 : 0) + (move.captured ? 4 : 0) + (afterReply.isCheck() ? 3 : 0)
+        return { afterReply, priority }
+      })
+      .filter(({ afterReply }) => !afterReply.isGameOver() && afterReply.turn() === color)
+      .sort((a, b) => b.priority - a.priority)
+      .map(({ afterReply }) => ({
+        fen: afterReply.fen(),
+        legalUci: afterReply.moves({ verbose: true }).map(moveToUci),
+        lines: [],
+      }))
+
+    setPremoveAdvice([])
+    premoveScenarioCacheRef.current.clear()
+    if (!scenarios.length) {
+      premoveAnalysisRef.current = null
+      premoveAdviceFenRef.current = current.fen()
+      setPremoveSearchProgress(null)
+      setEngineStatus('No opponent replies')
+      return
+    }
+
+    // Every legal opponent reply is included. Larger reply trees use a shallower,
+    // wider first pass so the mobile engine remains responsive.
+    const selectedElo = autoEloRef.current
+    const baseDepth = Math.max(7, Math.min(10, depthRef.current - 4))
+    const eloDepthScale = selectedElo < 1320 ? 0.4 + 0.6 * ((selectedElo - 100) / 1220) : 1
+    const volumePenalty = scenarios.length > 72 ? 3 : scenarios.length > 40 ? 2 : scenarios.length > 24 ? 1 : 0
+    const searchDepth = Math.max(4, Math.round(baseDepth * eloDepthScale) - volumePenalty)
+    const searchMultiPv = scenarios.length > 60 ? 4 : scenarios.length > 32 ? 5 : 6
+
+    const session: PremoveSearchSession = {
+      active: true,
+      color,
+      rootFen: current.fen(),
+      scenarios,
+      index: 0,
+      lastLines: [],
+      depth: searchDepth,
+      multiPv: searchMultiPv,
+      queueableUci,
+    }
+    premoveAnalysisRef.current = session
+    setPremoveSearchProgress({ done: 0, total: scenarios.length })
+    setEngineStatus(`Checking opponent replies 0/${scenarios.length}`)
+    engine.setPremoveStrength(autoEloRef.current)
+    engine.analyze(scenarios[0].fen, session.depth, session.multiPv)
+  }
+
+  const finishPremoveAnalysis = (session: PremoveSearchSession) => {
+    if (premoveAnalysisRef.current !== session) return
+    session.active = false
+    const advice = rankPremoveScenarios(session.scenarios, session.color, session.rootFen, session.queueableUci)
+    const completedScenarioCache = new Map<string, EngineLine[]>()
+    for (const scenario of session.scenarios) completedScenarioCache.set(scenario.fen, scenario.lines)
+    premoveScenarioCacheRef.current = completedScenarioCache
+    premoveAnalysisRef.current = null
+    premoveAdviceFenRef.current = session.rootFen
+    setPremoveAdvice(advice)
+    setPremoveSearchProgress(null)
+    setEngineStatus(advice.length ? 'Premove ready' : 'No robust candidate')
+
+    // Prioritize the next premove suggestion; finish live move grading afterwards.
+    const pending = pendingLiveReviewRef.current
+    if (pending?.afterFen === session.rootFen) {
+      const engine = engineRef.current
+      engine?.setFullStrength()
+      setEngineStatus('Scoring premove move')
+      engine?.analyze(session.rootFen, depthRef.current, multiPvRef.current)
+    }
   }
 
   const saveEditorPlacement = useCallback(() => {
@@ -542,7 +804,7 @@ export default function App() {
     setEditorFen(next)
   }, [])
 
-  const makeMove = useCallback((from: string, to: string, promotion?: PieceSymbol, preserveBestArrow = false, fromPremove = false) => {
+  const makeMove = useCallback((from: string, to: string, promotion?: PieceSymbol, preserveBestArrow = false, fromPremove = false, beforeLineOverride?: EngineLine) => {
     cancelReview(false)
     setGameReview(null)
     const current = gameRef.current
@@ -565,9 +827,9 @@ export default function App() {
         to: to as Square,
         promotion: promotion ?? 'q',
       })
-      const beforeLine = engineLinesFenRef.current === current.fen()
+      const beforeLine = beforeLineOverride ?? (engineLinesFenRef.current === current.fen()
         ? engineLinesRef.current.find((line) => line.multipv === 1) ?? engineLinesRef.current[0]
-        : undefined
+        : undefined)
       humanColorRef.current = move.color
       botSuggestionModeRef.current = false
       const nextHistory = movesRef.current.slice(0, cursorRef.current)
@@ -593,7 +855,7 @@ export default function App() {
       if (!preserveBestArrow) lastBotMoveRef.current = null
       botArrowRef.current = null
       const premoveStarted = !fromPremove && move.color !== premoveColorRef.current ? consumePremove(next, move) : false
-      if (autoPlayRef.current && !next.isGameOver() && !premoveStarted) {
+      if (autoPlayRef.current && next.turn() === autoPlayColorRef.current && !next.isGameOver() && !premoveStarted) {
         botThinkingRef.current = true
         setBotThinking(true)
         botEngineRef.current?.analyze(next.fen(), 18, 1)
@@ -615,7 +877,7 @@ export default function App() {
       queuePremove(from, to)
       return
     }
-    if (botThinkingRef.current) return
+    if (botThinkingRef.current || (autoPlayRef.current && current.turn() === autoPlayColorRef.current)) return
     makeMove(from, to)
   }
 
@@ -670,6 +932,7 @@ export default function App() {
     const editable = mode === 'edit'
     const reviewOnly = mode === 'pgn'
     const queueing = !editable && !reviewOnly && premoveEnabled && current.turn() !== premoveColorRef.current
+    const botOwnsTurn = !editable && !reviewOnly && autoPlay && current.turn() === autoPlayColorRef.current
     let preview = current
     if (queueing) {
       try { preview = premovePosition(current, premoveQueue, premoveColorRef.current) } catch { preview = new Chess(current.fen()) }
@@ -691,15 +954,15 @@ export default function App() {
         events: { after: () => saveEditorPlacement() },
       } : {
         free: false,
-        color: reviewOnly || (botThinking && !queueing) ? undefined : queueing ? (premoveColorRef.current === 'b' ? 'black' : 'white') : (current.turn() === 'b' ? 'black' : 'white'),
-        dests: reviewOnly || (botThinking && !queueing) ? new Map() : legalDestinations(queueing ? preview : current),
+        color: reviewOnly || ((!queueing) && (botThinking || botOwnsTurn)) ? undefined : queueing ? (premoveColorRef.current === 'b' ? 'black' : 'white') : (current.turn() === 'b' ? 'black' : 'white'),
+        dests: reviewOnly || ((!queueing) && (botThinking || botOwnsTurn)) ? new Map() : legalDestinations(queueing ? preview : current),
         showDests: true,
         events: { after: (from: string, to: string) => onGroundMoveRef.current(from, to) },
       },
-      selectable: { enabled: !reviewOnly && (!botThinking || queueing) },
+      selectable: { enabled: !reviewOnly && (queueing || (!botThinking && !botOwnsTurn)) },
       drawable: { enabled: false, visible: true, brushes: { orange: { key: 'o', color: '#e9a14b', opacity: 1, lineWidth: 10 } } },
     } as never)
-  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking, premoveEnabled, premoveQueue, page])
+  }, [game, gameFen, mode, editorFen, flipped, saveEditorPlacement, botThinking, premoveEnabled, premoveColor, premoveQueue, autoPlay, autoPlayColor, page])
 
   useEffect(() => {
     let cancelled = false
@@ -947,6 +1210,12 @@ export default function App() {
       if (finalize) pendingLiveReviewRef.current = null
     }
     const offLines = engine.onLines((lines, searchedFen) => {
+      const premoveSession = premoveAnalysisRef.current
+      if (premoveSession?.active) {
+        const scenario = premoveSession.scenarios[premoveSession.index]
+        if (scenario && searchedFen === scenario.fen) premoveSession.lastLines = lines
+        return
+      }
       if (reviewSessionRef.current?.active || searchedFen !== gameRef.current.fen()) return
       engineLinesRef.current = lines
       engineLinesFenRef.current = searchedFen
@@ -954,6 +1223,35 @@ export default function App() {
       commitLiveGrade(searchedFen, lines)
     })
     const offBest = engine.onBestMove((_move, lines, searchedFen) => {
+      const premoveSession = premoveAnalysisRef.current
+      if (premoveSession?.active) {
+        const scenario = premoveSession.scenarios[premoveSession.index]
+        if (!scenario || searchedFen !== scenario.fen) return
+
+        scenario.lines = lines.length ? lines : premoveSession.lastLines
+        premoveScenarioCacheRef.current.set(scenario.fen, scenario.lines)
+        premoveSession.index += 1
+        const total = premoveSession.scenarios.length
+        setPremoveSearchProgress({ done: premoveSession.index, total })
+
+        const partialAdvice = rankPremoveScenarios(
+          premoveSession.scenarios.slice(0, premoveSession.index),
+          premoveSession.color,
+          premoveSession.rootFen,
+          premoveSession.queueableUci,
+        )
+        setPremoveAdvice(partialAdvice)
+
+        if (premoveSession.index < total) {
+          premoveSession.lastLines = []
+          setEngineStatus(`Checking opponent replies ${premoveSession.index}/${total}`)
+          engine.analyze(premoveSession.scenarios[premoveSession.index].fen, premoveSession.depth, premoveSession.multiPv)
+        } else {
+          finishPremoveAnalysis(premoveSession)
+        }
+        return
+      }
+
       const session = reviewSessionRef.current
       if (session?.active) {
         session.results[session.index] = lines.find((line) => line.multipv === 1) ?? null
@@ -963,9 +1261,24 @@ export default function App() {
       } else {
         commitLiveGrade(searchedFen, lines, true)
         setEngineStatus('Ready')
+        if (
+          (premoveEnabledRef.current || premoveQueueRef.current.length > 0) &&
+          modeRef.current === 'board' &&
+          gameRef.current.turn() !== premoveColorRef.current &&
+          premoveAdviceFenRef.current !== gameRef.current.fen()
+        ) {
+          window.setTimeout(() => startPremoveAnalysis(), 0)
+        }
       }
     })
     const offError = engine.onError(() => {
+      if (premoveAnalysisRef.current?.active) {
+        premoveAnalysisRef.current.active = false
+        premoveAnalysisRef.current = null
+        premoveAdviceFenRef.current = ''
+        setPremoveSearchProgress(null)
+        setError('The engine stopped during premove analysis. Try again at a lower depth.')
+      }
       if (reviewSessionRef.current) {
         reviewSessionRef.current.active = false
         reviewSessionRef.current = null
@@ -997,9 +1310,24 @@ export default function App() {
     }
     const opponent = new ChessEngine()
     botEngineRef.current = opponent
-    const offReady = opponent.onReady(() => opponent.setStrength(autoEloRef.current))
+    const offReady = opponent.onReady(() => {
+      botThinkingRef.current = false
+      setBotThinking(false)
+      opponent.setStrength(autoEloRef.current)
+      const current = gameRef.current
+      if (current.isGameOver()) return
+      if (current.turn() === autoPlayColorRef.current) {
+        botSuggestionModeRef.current = false
+        botThinkingRef.current = true
+        setBotThinking(true)
+        opponent.analyze(current.fen(), 18, 1)
+      } else {
+        botSuggestionModeRef.current = true
+        opponent.analyze(current.fen(), 14, 1)
+      }
+    })
     const offBotLines = opponent.onLines((lines, searchedFen) => {
-      if (!botSuggestionModeRef.current || searchedFen !== gameRef.current.fen()) return
+      if (!botSuggestionModeRef.current || searchedFen !== gameRef.current.fen() || (premoveEnabledRef.current && gameRef.current.turn() !== premoveColorRef.current)) return
       const best = lines.find((line) => line.multipv === 1)
       botArrowRef.current = best ? engineArrow(best, 'green') : null
       groundRef.current?.setAutoShapes([
@@ -1077,8 +1405,9 @@ export default function App() {
       botSuggestionModeRef.current = false
       botEngineRef.current = null
       botThinkingRef.current = false
+      setBotThinking(false)
     }
-  }, [page, autoPlay, mode])
+  }, [page, autoPlay, autoPlayColor, mode])
 
   useEffect(() => {
     if (page === 'analysis' && autoPlay && !botThinking) botEngineRef.current?.setStrength(autoElo)
@@ -1088,12 +1417,41 @@ export default function App() {
     const engine = engineRef.current
     if (!engine) return
     if (mode === 'edit') {
+      if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
+      premoveAnalysisRef.current = null
       engine.stop()
+      engine.setFullStrength()
       setEngineLines([])
+      setPremoveAdvice([])
+      setPremoveSearchProgress(null)
       groundRef.current?.setAutoShapes([])
       return
     }
 
+    if (mode === 'board' && premovePlanningActive && game.turn() !== premoveColor) {
+      premoveAdviceFenRef.current = ''
+      engine.stop()
+      botArrowRef.current = null
+      engineLinesRef.current = []
+      engineLinesFenRef.current = ''
+      setEngineLines([])
+      setPremoveAdvice([])
+      setEngineStatus('Preparing premove analysis')
+      const timer = window.setTimeout(() => startPremoveAnalysis(), 130)
+      return () => {
+        window.clearTimeout(timer)
+        if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
+        premoveAnalysisRef.current = null
+        engine.stop()
+      }
+    }
+
+    if (premoveAnalysisRef.current) premoveAnalysisRef.current.active = false
+    premoveAnalysisRef.current = null
+    premoveAdviceFenRef.current = ''
+    setPremoveAdvice([])
+    setPremoveSearchProgress(null)
+    engine.setFullStrength()
     setEngineStatus('Analyzing')
     setEngineLines([])
     groundRef.current?.setAutoShapes([])
@@ -1103,7 +1461,7 @@ export default function App() {
       engine.analyze(game.fen(), depth, multiPv)
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [gameFen, depth, multiPv, premoveEnabled, mode, game, page])
+  }, [gameFen, depth, multiPv, premovePlanningActive, premoveColor, mode, game, page, autoElo])
 
   const gotoPly = (ply: number) => {
     clearPremoveQueue()
@@ -1385,6 +1743,13 @@ export default function App() {
   const whiteLiveElo = estimateGameElo(whiteLiveAccuracy, ratedLiveMoves)
   const blackLiveElo = estimateGameElo(blackLiveAccuracy, ratedLiveMoves)
   const status = statusFor(game)
+  const navItems: { id: AppPage; label: string; icon: string }[] = [
+    { id: 'home', label: 'Home', icon: 'home' },
+    { id: 'settings', label: 'Settings', icon: 'settings' },
+    { id: 'play', label: 'Play', icon: 'play' },
+    { id: 'profile', label: 'Profile', icon: 'profile' },
+    { id: 'bots', label: 'Bots', icon: 'bots' },
+  ]
   const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!supabase) { setAuthNotice('Supabase is not configured on this deployment.'); return }
@@ -1562,8 +1927,38 @@ export default function App() {
                 </div>
               </>
             )}
+            {page === 'play' && (
+              <section className="play-page">
+                <div className="page-heading"><h1>Play</h1></div>
+                <button className="home-tile tile-featured" onClick={() => openAnalysis()}>
+                  <span className="tile-art"><NavIcon name="play" /></span>
+                  <span className="tile-copy"><strong>Open chessboard</strong><small>Start playing or analyze a position</small></span>
+                </button>
+              </section>
+            )}
+            {page === 'profile' && (
+              <section className="profile-page">
+                <div className="page-heading"><h1>Profile</h1></div>
+                <div className="empty-page">
+                  <span className="empty-page-icon"><NavIcon name="profile" /></span>
+                  <h2>{authUser?.email || 'Guest profile'}</h2>
+                  <p>{authUser ? 'Your account is connected.' : 'Sign in to connect an account. You can keep using cheass as a guest.'}</p>
+                  {authUser
+                    ? <button className="welcome-secondary" onClick={() => void signOut()}>Sign out</button>
+                    : <button className="welcome-secondary" onClick={() => { setAuthMode('signin'); setPage('signin') }}>Sign in</button>}
+                </div>
+              </section>
+            )}
           </section>
         </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
+              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
+              <span className="bottom-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
       </main>
     )
   }
@@ -1606,8 +2001,30 @@ export default function App() {
         {toolsOpen && <div className="analysis-tools-popover">
           <div className="tools-title">Analysis tools</div>
           <div className="tools-export-actions"><button onClick={() => void copyFen()}>Copy FEN</button><button onClick={() => void copyPgn(false)}>Copy PGN</button></div>
-          <label className="tools-toggle"><input type="checkbox" checked={autoPlay} onChange={(event) => setAutoPlay(event.target.checked)} /> Auto Play</label>
-          <label className="tools-elo">Opponent strength <strong>{autoElo} ELO</strong>
+          <PlayerModeControl
+            kind="autoplay-player-control"
+            label="Auto Play"
+            enabled={autoPlay}
+            expanded={autoPlayPickerOpen}
+            selectedColor={autoPlayColor}
+            onToggle={() => {
+              if (autoPlay) {
+                setAutoPlay(false)
+                botThinkingRef.current = false
+                setBotThinking(false)
+              } else {
+                setPremovePickerOpen(false)
+                setAutoPlayPickerOpen((open) => !open)
+              }
+            }}
+            onSelect={(color) => {
+              autoPlayColorRef.current = color
+              setAutoPlayColor(color)
+              setAutoPlay(true)
+              setAutoPlayPickerOpen(false)
+            }}
+          />
+          <label className="tools-elo">Engine strength <strong>{autoElo} ELO</strong>
             <input type="range" min="100" max="3000" step="50" value={autoElo} onChange={(event) => setAutoElo(Number(event.target.value))} />
           </label>
           <div className="tools-live-stats">
@@ -1617,7 +2034,7 @@ export default function App() {
             <small>Approximate game-only rating estimate, not an official rating.</small>
           </div>
           <div className="tools-legend"><span><i className="legend-dot green" /> ELO suggestion</span><span><i className="legend-dot blue" /> Engine best</span><span><i className="legend-dot red" /> Engine second</span><span><i className="legend-dot orange" /> Your queued premoves</span><span><i className="legend-dot grey" /> Best move not played</span></div>
-          <p>With Auto Play enabled, queue up to five moves for your side while the opponent is thinking. They execute in order on your turns, even after an unexpected reply, as long as each move remains legal.</p>
+          <p>Choose White or Black separately for Auto Play and Premove. Auto Play moves the selected side; Premove queues up to five moves for its selected side and executes each one only after the opponent replies, provided it remains legal.</p>
         </div>}
       </header>
 
@@ -1656,6 +2073,15 @@ export default function App() {
                 return <span key={'threat-' + square} style={{ gridColumn: column, gridRow: row }} />
               })}
             </div>
+            {premoveQueue.length > 0 && <div className="square-overlay premove-origin-overlay" aria-hidden="true">
+              {Array.from(new Set(premoveQueue.map((move) => move.from))).map((square) => {
+                const file = square.charCodeAt(0) - 96
+                const rank = Number(square[1])
+                const column = flipped ? 9 - file : file
+                const row = flipped ? rank : 9 - rank
+                return <span key={'premove-origin-' + square} style={{ gridColumn: column, gridRow: row }} />
+              })}
+            </div>}
             {previousMoveSquares.length > 0 && <div className="square-overlay previous-overlay" aria-hidden="true">
               {previousMoveSquares.map((square) => {
                 const file = square.charCodeAt(0) - 96
@@ -1716,12 +2142,31 @@ export default function App() {
             <button title="Redo" aria-label="Redo" disabled={cursor >= moveHistory.length || botThinking} onClick={() => gotoPly(cursor + 1)}><BoardActionIcon name="redo" /></button>
             <button title="Restart position" aria-label="Restart position" onClick={resetGame}><BoardActionIcon name="restart" /></button>
             <button title="Flip board" aria-label="Flip board" onClick={() => setFlipped((value) => !value)}><BoardActionIcon name="flip" /></button>
-            <button className={'premove-action' + (premoveEnabled ? ' active' : '')} title="Queue up to five moves while Auto Play is thinking" aria-pressed={premoveEnabled} onClick={() => {
-              const next = !premoveEnabledRef.current
-              if (next) premoveColorRef.current = humanColorRef.current ?? gameRef.current.turn()
-              else clearPremoveQueue()
-              setPremoveEnabled(next)
-            }}>Premove{premoveQueue.length ? ` ${premoveQueue.length}` : ''}</button>
+            <PlayerModeControl
+              kind="premove-action"
+              label="Premove"
+              enabled={premoveEnabled}
+              expanded={premovePickerOpen}
+              selectedColor={premoveColor}
+              count={premoveQueue.length}
+              onToggle={() => {
+                if (premoveEnabled) {
+                  setPremoveEnabled(false)
+                } else {
+                  setAutoPlayPickerOpen(false)
+                  setPremovePickerOpen((open) => !open)
+                }
+              }}
+              onSelect={(color) => {
+                if (color !== premoveColorRef.current) clearPremoveQueue()
+                premoveColorRef.current = color
+                setPremoveColor(color)
+                setPremoveEnabled(true)
+                setPremovePickerOpen(false)
+                setPremoveAdvice([])
+                setError('')
+              }}
+            />
           </div>}
         </div>
 
@@ -1906,11 +2351,11 @@ export default function App() {
                     <span className="move-number">{pair.number}.</span>
                     <button className={cursor === pair.whitePly ? 'current' : ''} disabled={reviewing || botThinking} onClick={() => gotoPly(pair.whitePly)}>
                       {pair.white?.san ?? ''}
-                      {gradeForPly(pair.whitePly) && <small className={`move-grade grade-${gradeForPly(pair.whitePly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.whitePly)!.grade}><GradeBadge grade={gradeForPly(pair.whitePly)!.grade} className="grade-badge" /></small>}
+                      {gradeForPly(pair.whitePly) && <GradeBadge grade={gradeForPly(pair.whitePly)!.grade} className="grade-badge move-grade-icon" />}
                     </button>
                     <button className={cursor === pair.blackPly ? 'current' : ''} disabled={reviewing || botThinking || !pair.black} onClick={() => gotoPly(pair.blackPly)}>
                       {pair.black?.san ?? ''}
-                      {gradeForPly(pair.blackPly) && <small className={`move-grade grade-${gradeForPly(pair.blackPly)!.grade.toLowerCase().replaceAll(' ', '-')}`} title={gradeForPly(pair.blackPly)!.grade}><GradeBadge grade={gradeForPly(pair.blackPly)!.grade} className="grade-badge" /></small>}
+                      {gradeForPly(pair.blackPly) && <GradeBadge grade={gradeForPly(pair.blackPly)!.grade} className="grade-badge move-grade-icon" />}
                     </button>
                   </div>
                 ))}
@@ -1930,20 +2375,48 @@ export default function App() {
               </div>
 
               <div className="best-lines">
-                <div className="section-label">ENGINE LINES</div>
-                {pvLines.map((line) => (
-                  <div className="pv-line" key={line.multipv}>
-                    <div className={line.multipv === 1 ? 'pv-score best' : 'pv-score'}>{scoreLabel(line, game.turn())}</div>
-                    <div className="pv-content">
-                      <span className="pv-tag">{line.multipv === 1 ? 'BEST' : 'ALT ' + line.multipv}</span>
-                      <p>{lineToSan(game.fen(), line.pv) || 'Calculating…'}</p>
-                    </div>
-                  </div>
-                ))}
-                {!pvLines.length && <p className="muted empty-state">{engineStatus === 'Engine unavailable' ? 'Engine could not start.' : 'Waiting for engine…'}</p>}
+                {premoveEnabled && game.turn() !== premoveColor ? (
+                  <>
+                    <div className="section-label">ROBUST PREMOVE CANDIDATES</div>
+                    {premoveAdvice.map((advice, index) => (
+                      <div className="pv-line premove-advice-line" key={advice.uci}>
+                        <div className={index === 0 ? 'pv-score best' : 'pv-score'}>
+                          {(advice.score > 0 ? '+' : '') + advice.score.toFixed(2)}
+                        </div>
+                        <div className="pv-content">
+                          <span className="pv-tag">{index === 0 ? 'MOST ROBUST' : 'ALT ' + (index + 1)}</span>
+                          <p>{advice.san}</p>
+                          <small>Legal after {advice.legalCount}/{advice.total} replies · scored in {advice.rankedCount}</small>
+                        </div>
+                      </div>
+                    ))}
+                    {!premoveAdvice.length && (
+                      <p className="muted empty-state">
+                        {premoveSearchProgress
+                          ? `Checking opponent replies ${premoveSearchProgress.done}/${premoveSearchProgress.total}…`
+                          : 'No robust candidate found for this position.'}
+                      </p>
+                    )}
+                    <p className="premove-method-note">Every legal opponent reply is checked. The strongest queueable candidates are then scored separately in each resulting position. If a premove becomes illegal, it is treated as cancelled and the turn stays with you. The orange arrow marks the most reliable candidate at the selected ELO. Below 1320, Stockfish strength is approximated with reduced search depth.</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="section-label">ENGINE LINES</div>
+                    {pvLines.map((line) => (
+                      <div className="pv-line" key={line.multipv}>
+                        <div className={line.multipv === 1 ? 'pv-score best' : 'pv-score'}>{scoreLabel(line, game.turn())}</div>
+                        <div className="pv-content">
+                          <span className="pv-tag">{line.multipv === 1 ? 'BEST' : 'ALT ' + line.multipv}</span>
+                          <p>{lineToSan(game.fen(), line.pv) || 'Calculating…'}</p>
+                        </div>
+                      </div>
+                    ))}
+                    {!pvLines.length && <p className="muted empty-state">{engineStatus === 'Engine unavailable' ? 'Engine could not start.' : 'Waiting for engine…'}</p>}
+                  </>
+                )}
               </div>
 
-              {autoPlay && <div className="autoplay-status">{botThinking ? 'Opponent is thinking…' : 'Auto Play enabled'} · {autoElo} ELO</div>}
+              {autoPlay && <div className="autoplay-status">{botThinking ? 'Auto Play is moving ' : 'Auto Play controls '}{autoPlayColor === 'w' ? 'White' : 'Black'} · {autoElo} ELO</div>}
 
 
             </div>

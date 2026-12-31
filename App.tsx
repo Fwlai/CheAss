@@ -11,7 +11,7 @@ import { supabase } from './src/lib/supabase'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import '@lichess-org/chessground/assets/chessground.cburnett.css'
 
-type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'more' | 'bot-game'
+type AppPage = 'welcome' | 'signin' | 'home' | 'analysis' | 'games' | 'bots' | 'settings' | 'profile' | 'play' | 'more' | 'bot-game'
 type Mode = 'board' | 'edit' | 'pgn'
 type EditorRole = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 type PieceColor = 'white' | 'black'
@@ -1743,6 +1743,13 @@ export default function App() {
   const whiteLiveElo = estimateGameElo(whiteLiveAccuracy, ratedLiveMoves)
   const blackLiveElo = estimateGameElo(blackLiveAccuracy, ratedLiveMoves)
   const status = statusFor(game)
+  const navItems: { id: AppPage; label: string; icon: string }[] = [
+    { id: 'home', label: 'Home', icon: 'home' },
+    { id: 'settings', label: 'Settings', icon: 'settings' },
+    { id: 'play', label: 'Play', icon: 'play' },
+    { id: 'profile', label: 'Profile', icon: 'profile' },
+    { id: 'bots', label: 'Bots', icon: 'bots' },
+  ]
   const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!supabase) { setAuthNotice('Supabase is not configured on this deployment.'); return }
@@ -1920,8 +1927,38 @@ export default function App() {
                 </div>
               </>
             )}
+            {page === 'play' && (
+              <section className="play-page">
+                <div className="page-heading"><h1>Play</h1></div>
+                <button className="home-tile tile-featured" onClick={() => openAnalysis()}>
+                  <span className="tile-art"><NavIcon name="play" /></span>
+                  <span className="tile-copy"><strong>Open chessboard</strong><small>Start playing or analyze a position</small></span>
+                </button>
+              </section>
+            )}
+            {page === 'profile' && (
+              <section className="profile-page">
+                <div className="page-heading"><h1>Profile</h1></div>
+                <div className="empty-page">
+                  <span className="empty-page-icon"><NavIcon name="profile" /></span>
+                  <h2>{authUser?.email || 'Guest profile'}</h2>
+                  <p>{authUser ? 'Your account is connected.' : 'Sign in to connect an account. You can keep using cheass as a guest.'}</p>
+                  {authUser
+                    ? <button className="welcome-secondary" onClick={() => void signOut()}>Sign out</button>
+                    : <button className="welcome-secondary" onClick={() => { setAuthMode('signin'); setPage('signin') }}>Sign in</button>}
+                </div>
+              </section>
+            )}
           </section>
         </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button key={item.id} className={page === item.id ? 'selected' : ''} onClick={() => setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}>
+              <span className="bottom-nav-icon"><NavIcon name={item.icon} /></span>
+              <span className="bottom-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
       </main>
     )
   }
